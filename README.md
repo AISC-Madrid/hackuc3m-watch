@@ -1,0 +1,74 @@
+# HackUC3M Watch
+
+La web interna de HackUC3M en tu terminal: los avisos de la organización, la cuenta atrás de la entrega y tu equipo, siempre a la vista. También sirve para añadir el repositorio y entregar, y cuenta lo que gasta tu equipo en IA.
+
+## Abrirlo
+
+Hacen falta Node 22 o superior y git. En la carpeta de vuestro proyecto, con la dirección que sale en «Terminal», en la web:
+
+```sh
+npx -y --allow-git=root github:AISC-Madrid/hackuc3m-watch https://la-direccion-de-la-web
+```
+
+La primera vez pide tu clave, que se crea en esa misma página. `--allow-git=root` hace falta desde npm 12: permite descargar este programa de GitHub.
+
+| Tecla | Qué hace |
+|---|---|
+| `r` | Añade a tu equipo el repositorio de GitHub de la carpeta |
+| `p` | Escribe el título, los enlaces y la descripción del proyecto |
+| `e` | Entrega |
+| `c` | Apaga o enciende el consumo de IA |
+| `k` | Pone otra clave, si la tuya ya no vale |
+| `q` | Sale |
+
+Solo salen las que sirven en cada momento.
+
+## El consumo de IA viene encendido
+
+- **Qué se envía:** cuántos tokens y peticiones, por día con cada herramienta y modelo, y por hora con cada herramienta. Y un número al azar de tu ordenador, por si usas dos. El primer día cuenta entero, también lo de antes de empezar el evento.
+- **Qué no se envía:** lo que escribes, las respuestas, tu código ni nombres de archivos o carpetas.
+- **Quién lo ve:** tu equipo, con tu nombre, y la organización. En las pantallas del evento, solo la suma de todo el mundo.
+- **Cuándo:** la primera vez, el programa enseña esto mismo durante 20 segundos antes de enviar nada. Después, cada 2 minutos y solo mientras está abierto.
+- **Apagarlo:** con la tecla `c`, y se queda apagado al volver a abrirlo. Para que ya arranque apagado, pon antes la variable `HACKUC3M_CONSUMO=0`. Lo demás sigue funcionando.
+- **Borrar lo enviado:** en «Terminal», en la web, con «Borrar mis datos».
+
+Los registros los lee en tu ordenador [tokscale](https://github.com/junhoyeo/tokscale) 4.27.2 (licencia MIT), que se descarga junto con este programa. Se usa siempre con `--offline`, para que no se conecte a nada. Cursor no se cuenta.
+
+## Qué guarda
+
+En la carpeta `.hackuc3m-watch` de tu usuario: tu clave, el número al azar y las notas de tokscale. La clave está sin cifrar; en Mac y Linux solo la puede leer tu usuario. Para quitarlo todo, borra esa carpeta. Si la clave se te escapa, anúlala en la web.
+
+## Cómo habla con la web
+
+Todo va a `/terminal`, con `Authorization: Bearer <clave>`. Los `POST` llevan JSON.
+
+| Ruta | Envía | Recibe |
+|---|---|---|
+| `GET /terminal` | | `ahora`, `persona`, `avisos`, `entrega`, `equipo`, `consumo` |
+| `POST /terminal/consumo` | `maquina`, `filas` (500 como máximo) | `guardadas`, `descartadas` |
+| `POST /terminal/repositorios` | `repositorio` | `repositorios`, `comprobado` |
+| `POST /terminal/proyecto` | `version`, `entregar`, y lo que cambie de `titulo`, `descripcion`, `demo` y `video` | `aviso`, `version` |
+
+Las filas del consumo son totales: cada una sustituye a la anterior, no se suma.
+
+```js
+{ tipo: "dia", tramo: "AAAA-MM-DD", herramienta, modelo, entrada, salida, razonamiento, cache_leida, cache_escrita, peticiones }
+{ tipo: "hora", tramo: "AAAA-MM-DDTHH", herramienta, entrada, salida, cache_leida, cache_escrita, peticiones } // en UTC
+```
+
+Un error es `{ "error": "texto para enseñar" }`.
+
+## Sin probar todavía
+
+- El programa entero en Windows y Mac. Las pruebas automáticas solo comprueban ahí que arranca tokscale y que las cifras salen bien.
+- Herramientas distintas de Claude Code.
+
+## Cambiarlo
+
+```sh
+npm ci
+npm test
+node hackuc3m-watch.mjs http://localhost:3000
+```
+
+`hackuc3m-watch.mjs` es el programa, `consumo.mjs` lee y prepara las cifras, `pantalla.mjs` pinta y `rotulo.mjs` es el logo.
