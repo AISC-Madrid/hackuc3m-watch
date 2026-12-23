@@ -1,0 +1,12 @@
+{
+  "name": "hackuc3m-watch",
+  "version": "0.1.0",
+  "description": "La web interna de HackUC3M en tu terminal: avisos, cuenta atrás, entrega y consumo de IA de tu equipo",
+  "private": true,
+  "type": "module",
+  "bin": "hackuc3m-watch.mjs",
+  "files": ["*.mjs", "!*.test.mjs"],
+  "scripts": { "test": "node --test" },
+  "engines": { "node": ">=22" },
+  "dependencies": { "tokscale": "4.27.2" }
+}
