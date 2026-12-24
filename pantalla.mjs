@@ -63,11 +63,27 @@ const soloCifras = (w) => {
   return `${suave(`${frases.find((x) => x.length + 13 <= w) ?? frases[2]} · `)}${negrita("?")}${suave(" detalles")}`;
 };
 
-const abierta = (e) => e.datos?.entrega.estado === "abierta" && !!e.datos.equipo?.track;
+/** Con la elección sin abrir, la web dice que hay track, pero no cuál. */
+const conTrack = (q) => q.con_track ?? !!q.track, elTrack = (q) => q.track ?? (conTrack(q) ? "Asignado, se verá al abrir la elección" : "Sin elegir");
+const abierta = (e) => e.datos?.entrega.estado === "abierta" && !!e.datos.equipo && conTrack(e.datos.equipo);
+/** Por qué no sirve ahora una tecla que cambia algo. */
+export function porQueNo(e, k) {
+  const { datos: d, repo } = e, q = d?.equipo;
+  if (!["p", "e", "r", "t"].includes(k)) return "";
+  if (!d) return "Aún no han llegado los datos de la web.";
+  if (!q) return "Aún no tienes equipo. Se crea en la web.";
+  const { estado, abre_at } = d.entrega;
+  if (estado === "cerrada") return "La entrega ya está cerrada.";
+  if (k === "t") return "La elección de track no está abierta.";
+  if (estado === "antes") return `La entrega aún no está abierta${abre_at ? `: se abre ${cuandoEs(abre_at, Date.parse(d.ahora) || Date.now())}` : ""}.`;
+  if (!conTrack(q)) return q.tracks?.length ? "Tu equipo aún no tiene track. Elígelo con [t]." : "Tu equipo aún no tiene track, y la elección no está abierta.";
+  if (k === "r") return q.repositorios.length >= REPOS_MAX ? `Tu equipo ya tiene ${REPOS_MAX} repositorios, que es el máximo.` : repo ? `${repo} ya está en tu equipo.` : "Esta carpeta no tiene un repositorio de GitHub.";
+  return k === "p" ? "" : q.proyecto ? "Ya está entregado. Para corregirlo, pulsa [p]." : "Primero escribe el proyecto, con [p].";
+}
 /** Las teclas que sirven ahora, con su nombre largo y el corto. Sin el corto, solo se cuenta en la ayuda. */
 export function teclas(e) {
   const { datos: d, repo, config } = e, q = d?.equipo, t = [];
-  if (q?.tracks?.length) t.push(["t", q.track ? "Cambiar de track" : "Elegir track", "Track"]);
+  if (q?.tracks?.length) t.push(["t", conTrack(q) ? "Cambiar de track" : "Elegir track", "Track"]);
   if (abierta(e)) {
     if (repo && q.repositorios.length < REPOS_MAX && !q.repositorios.some((r) => r.toLowerCase() === repo.toLowerCase())) t.push(["r", `Añadir ${repo}`, "Repositorio"]);
     t.push(["p", "Proyecto", "Proyecto"]);
@@ -150,7 +166,7 @@ const tablaDeRecientes = (l, w) => tabla([
 ], l, w, 2);
 
 /** Lo que falta para poder entregar. */
-const queFalta = (q) => [["track", q.track], ["repositorio", q.repositorios.length], ["título", q.proyecto?.titulo], ["descripción", q.proyecto?.descripcion]].filter(([, hay]) => !hay).map(([t]) => t).join(", ");
+const queFalta = (q) => [["track", conTrack(q)], ["repositorio", q.repositorios.length], ["título", q.proyecto?.titulo], ["descripción", q.proyecto?.descripcion]].filter(([, hay]) => !hay).map(([t]) => t).join(", ");
 const nombreDeProyecto = (p) => (p ? `${p.titulo || "Sin título"}, ${p.entregado_at ? `entregado a las ${hora(p.entregado_at)}` : "sin entregar"}` : "Aún no hay");
 const deQuien = (s) => [s.autor, s.repo.split("/")[1]].filter(Boolean).join(", ");
 const RECIENTES = "Lo último que has gastado";
@@ -159,9 +175,9 @@ const RECIENTES = "Lo último que has gastado";
 export const PANELES = {
   entrega: ["Entrega", "Entrega", "malvaHonda", ({ datos: d }, w, ahora, { holgado }) => {
     const { estado, abre_at, cierra_at } = d.entrega, q = d.equipo, p = plazo(d.entrega, ahora), falta = q && !q.proyecto?.entregado_at && estado !== "cerrada" && (queFalta(q) || "Solo entregar");
-    const datos = q ? [["Proyecto", nombreDeProyecto(q.proyecto)], ...(falta ? [["Falta", falta]] : [])] : [];
+    const datos = q ? [["Proyecto", nombreDeProyecto(q.proyecto)], ...(falta ? [["Falta", falta]] : q.proyecto?.entregado_at && abierta({ datos: d }) ? [["Corregir", "con [p], hasta el cierre"]] : [])] : [];
     const reloj = p && cuenta(p.queda), grande = p && enGrande(reloj), como = p?.prisa ? malva : (x) => x;
-    const tiempo = estado === "abierta" && abre_at && cierra_at && Math.min(1, Math.max(0, p.queda / (Date.parse(cierra_at) - Date.parse(abre_at)))), queda = `queda el ${Math.round(100 * tiempo)} %`;
+    const tiempo = estado === "abierta" && !!abre_at && !!cierra_at && Math.min(1, Math.max(0, p.queda / (Date.parse(cierra_at) - Date.parse(abre_at)))), queda = `queda el ${Math.round(100 * tiempo)} %`;
     if (holgado && p && w >= grande[0].length + 50) {
       // Las cifras en grande, y lo demás al lado.
       const izq = grande[0].length + 4, lado = w - izq, l = datos.flatMap(([t, x]) => ficha(t, [corta(x, lado - 14)], lado));
@@ -176,7 +192,7 @@ export const PANELES = {
   equipo: ["Equipo", "Equipo", "azul", ({ datos: { equipo: q } }, w) => {
     if (!q) return envuelve("Aún no tienes equipo. Se crea en la web.", w);
     return [
-      ...ficha("Equipo", [q.nombre], w, negrita), ...ficha("Track", [q.track ?? "Sin elegir"], w), ...ficha("Proyecto", [nombreDeProyecto(q.proyecto)], w),
+      ...ficha("Equipo", [q.nombre], w, negrita), ...ficha("Track", [elTrack(q)], w), ...ficha("Proyecto", [nombreDeProyecto(q.proyecto)], w),
       ...ficha("Repositorios", [q.repositorios.join(", ") || "Ninguno"], w), ...ficha("Personas", [q.personas.join(", ")], w),
     ];
   }, () => ""],

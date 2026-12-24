@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { stripVTControlCharacters } from "node:util";
-import { colocar, cuenta, haceCuanto, pintar, QUE_SE_ENVIA, repoDeGit, teclas } from "./pantalla.mjs";
+import { colocar, cuenta, haceCuanto, pintar, porQueNo, QUE_SE_ENVIA, repoDeGit, teclas } from "./pantalla.mjs";
 import { ancho } from "./terminal.mjs";
 
 const nada = { entrada: 0, salida: 0, razonamiento: 0, cache_leida: 0, cache_escrita: 0, peticiones: 0 };
@@ -97,6 +97,31 @@ test("lo de este ordenador sale en cuanto se lee, antes de que la web tenga nada
   assert.match(ve({ leido: 1 }), /Aún no hay gasto/);
 });
 
+test("con el track asignado y la elección sin abrir se puede editar y entregar; y lo que no se puede, dice por qué", () => {
+  const con = (equipo, mas = {}) => ({ ...e, ...mas, datos: { ...datos, ...mas.datos, equipo: equipo && { ...datos.equipo, ...equipo } } }), salen = (x) => teclas(x).map(([t]) => t).join("");
+  const asignado = { track: null, con_track: true, tracks: [] }, entregado = { version: 1, titulo: "A", descripcion: "B", entregado_at: new Date().toISOString() };
+  assert.equal(salen(con(asignado)), "pec?q");
+  assert.equal(salen(con(asignado, { repo: "acme/otro" })), "rpec?q");
+  for (const [c, f] of [[80, 60], [140, 50]]) {
+    const p = letras(pintar(con(asignado), c, f, Date.now())).join("\n");
+    assert.match(p, /Asignado, se verá al abrir la elección/);
+    assert.doesNotMatch(p, /Sin elegir/);
+  }
+  for (const [x, k, dice] of [
+    [con(asignado), "t", /elección de track no está abierta/], [con(asignado), "r", /ya está en tu equipo/], [con(asignado, { repo: "" }), "r", /no tiene un repositorio de GitHub/],
+    [con({ ...asignado, repositorios: ["a/1", "a/2", "a/3"] }, { repo: "a/4" }), "r", /ya tiene 3 repositorios/],
+    [con({ track: null, con_track: false }), "p", /no tiene track, y la elección no está abierta/], [con({ track: null, tracks: [{ id: 1 }] }), "e", /Elígelo con \[t\]/], [con({ proyecto: null }), "e", /Primero escribe/],
+    [con({ proyecto: entregado }), "e", /Ya está entregado.*\[p\]/], [con(null), "p", /no tienes equipo/], [{ ...e, datos: null }, "p", /no han llegado/],
+    [con({}, { datos: { entrega: { estado: "antes", abre_at: new Date(Date.now() + 9e8).toISOString() } } }), "p", /aún no está abierta: se abre el/], [con({}, { datos: { entrega: { estado: "cerrada" } } }), "p", /ya está cerrada/],
+  ]) {
+    assert.ok(!salen(x).includes(k), k);
+    assert.match(porQueNo(x, k), dice);
+  }
+  const p = con({ proyecto: entregado });
+  assert.ok(salen(p).startsWith("p"));
+  for (const [c, f] of [[80, 24], [140, 50]]) assert.match(letras(pintar({ ...p, foco: "entrega" }, c, f, Date.now())).join(" "), /[Cc]orregir +con \[p\]|corrige con \[p\]/);
+});
+
 test("la actividad: la de todos los equipos, o la del tuyo si la web no manda más", () => {
   const ahora = Date.now(), hace = (min) => new Date(ahora - min * 60_000).toISOString();
   const pr = { repo: "acme/imprenta", tipo: "pr", titulo: "Tinta ".repeat(40), autor: "ana", numero: 4, estado: "fusionada", cuando: hace(3) }, commit = { repo: "acme/globo", tipo: "commit", titulo: "Papel", autor: "leo", numero: null, estado: null, cuando: hace(130) };
@@ -125,4 +150,9 @@ test("un aviso nuevo se ilumina sin mover el foco", () => {
   const ve = (suena) => pintar({ ...e, foco: "consumo", suena }, 120, 35, Date.now(), { color: true, millones: true });
   assert.equal(ve(Infinity).foco, "consumo");
   assert.notDeepEqual(ve(Infinity).lineas, ve(0).lineas);
+});
+
+test("abierta y sin hora de cierre: ni cuenta atrás ni porcentaje", () => {
+  const entrega = { estado: "abierta", abre_at: new Date().toISOString(), cierra_at: null };
+  for (const [c, f] of [[80, 24], [140, 50]]) assert.doesNotMatch(letras(pintar({ ...e, datos: { ...datos, entrega } }, c, f, Date.now())).join("\n"), /queda el|\b0 %  Os/);
 });

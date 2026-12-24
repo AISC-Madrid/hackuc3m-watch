@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import { CARPETA, claveDe, contar, subidas } from "./consumo.mjs";
 import { campo, campoVivo, mete, pincha, pulsa } from "./dialogo.mjs";
-import { encendido, ORDEN, pintar, QUE_SE_ENVIA, repoDeGit, teclas } from "./pantalla.mjs";
+import { encendido, ORDEN, pintar, porQueNo, QUE_SE_ENVIA, repoDeGit, teclas } from "./pantalla.mjs";
 import { lector, limpio, limpioParrafos, negrita, suave } from "./terminal.mjs";
 
 const CONFIG = join(CARPETA, "config.json");
@@ -318,7 +318,9 @@ async function programa() {
 
   let ocupado = true;
   async function accion(k) {
-    if (ocupado || !teclas(e).some(([t]) => t === k)) return;
+    if (ocupado) return;
+    // La que ahora no sirve dice por qué.
+    if (!teclas(e).some(([t]) => t === k)) return void (e.nota = porQueNo(e, k) || e.nota);
     ocupado = true;
     e.nota = "";
     try {
