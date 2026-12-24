@@ -339,8 +339,14 @@ function reparte(alto, quiere, minimo, crece) {
   return h;
 }
 /** Dónde va cada panel en `c` × `alto`, según lo que tenga dentro. Ancho: el reparto que menos hueco deje. Estrecho: uno debajo de otro, y se caen lo último, la gráfica y el equipo. Nulo si ni así: se ve uno, y los demás en pestañas.
- * `natural(id, ancho, alto)`: las líneas que tiene, y con `alto`, hasta dónde crece. Sin `conEntrega`, es que ya está al lado del rótulo. */
-export function colocar(c, alto, natural, conEntrega = true) {
+ * `mide(id, ancho, alto)`: las líneas que tiene, y con `alto`, hasta dónde crece. Sin `conEntrega`, es que ya está al lado del rótulo. */
+export function colocar(c, alto, mide, conEntrega = true) {
+  // Se pregunta muchas veces por lo mismo, y medir es escribir la caja entera.
+  const sabe = new Map(), natural = (id, w, h) => {
+    const k = `${id} ${w} ${h}`;
+    if (!sabe.has(k)) sabe.set(k, mide(id, w, h));
+    return sabe.get(k);
+  };
   const quiere = (id, w) => natural(id, w - 4) + 2;
   if (c < 96 || alto < 20) {
     const minimo = { entrega: Math.min(4, quiere("entrega", c)), equipo: quiere("equipo", c), consumo: 9, avisos: 4, recientes: 5, actividad: 4 };

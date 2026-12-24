@@ -212,3 +212,9 @@ test("el margen no descoloca el ratón", () => {
   assert.ok(ve.every((l) => l.startsWith("  ") && ancho(l) === 160) && ve.length === 45 && !ve[0].trim());
   assert.equal([...ve[z.y]][z.x], "╭");
 });
+
+test("cada caja se mide una vez por ancho, para que dibujar sea rápido", () => {
+  const veces = new Map();
+  colocar(168, 33, (id, w, h) => (veces.set(`${id} ${w} ${h}`, (veces.get(`${id} ${w} ${h}`) ?? 0) + 1), 20), false);
+  assert.ok(veces.size <= 20 && [...veces.values()].every((n) => n === 1), JSON.stringify([...veces]));
+});
