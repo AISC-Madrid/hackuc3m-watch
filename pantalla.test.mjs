@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { stripVTControlCharacters } from "node:util";
-import { colocar, cuenta, haceCuanto, pintar, porQueNo, QUE_SE_ENVIA, repoDeGit, teclas } from "./pantalla.mjs";
+import { claveDeSuceso, colocar, cuenta, haceCuanto, pintar, porQueNo, QUE_SE_ENVIA, repoDeGit, teclas } from "./pantalla.mjs";
 import { ancho } from "./terminal.mjs";
 
 const nada = { entrada: 0, salida: 0, razonamiento: 0, cache_leida: 0, cache_escrita: 0, peticiones: 0 };
@@ -49,7 +49,7 @@ test("llena la ventana justa en cualquier tamaño, con todo a mano", () => {
     for (const extra of [{}, { config: {} }, { config: { clave: "x", consumo: false } }, { ampliado: true, foco: "consumo" }, { fallo: "Sin conexión con la web. Se reintenta solo.", visto: 1 }, { datos: { ...datos, equipo: null } }, { datos: null }]) {
       const p = pintar({ ...e, ...extra }, c, f, Date.now());
       dentro(p, c, f);
-      if (c >= 40) assert.match(letras(p).join(" "), /Salir/);
+      if (c >= 40) assert.match(letras(p).join(" "), /salir/);
       if (c >= 40 && extra.datos !== null) for (const id of p.paneles) assert.ok(p.zonas.some((z) => z.t === "panel" && z.v === id), `${id} en ${c}×${f}`);
       if (c >= 40 && extra.datos !== null) for (const id of ["entrega", "consumo", "avisos", "actividad"]) assert.ok(p.paneles.includes(id));
     }
@@ -128,9 +128,9 @@ test("la actividad: la de todos los equipos, o la del tuyo si la web no manda m�
   const ve = (suya, actividad) => letras(pintar({ ...e, foco: "actividad", ampliado: true, datos: { ...datos, actividad, equipo: { ...datos.equipo, actividad: suya } } }, 80, 24, ahora)).join("\n");
   const todos = ve({ ultimos: [pr], sin_leer: false }, [{ ...pr, equipo: "Prueba" }, { ...commit, equipo: "Otro" }]);
   assert.match(todos, /todos los equipos/);
-  assert.match(todos, /│ 3 min +Prueba +PR fusionada +#4 Tinta .*…/);
-  assert.match(todos, /│ 2 h +Otro +commit +Papel/);
-  assert.match(ve({ ultimos: [commit], sin_leer: false }), /vuestro equipo[^]*Prueba +commit +Papel/);
+  assert.match(todos, /▌▲ Prueba · PR fusionada · imprenta · ana · hace 3 min +│\n│ ▌  #4 Tinta .*…/);
+  assert.match(todos, /│ +● Otro · commit · globo · leo · hace 2 h +│\n│ +Papel/);
+  assert.match(ve({ ultimos: [commit], sin_leer: false }), /vuestro equipo[^]*Prueba · commit[^]*Papel/);
   assert.match(ve({ ultimos: [], sin_leer: true }, []), /comprueba que es público/);
   assert.match(ve({ ultimos: [], sin_leer: false }), /Aún no hay commits ni PR/);
   assert.equal(haceCuanto(-5000), "ahora");
@@ -140,16 +140,41 @@ test("el consumo: por herramienta, por persona y por horas, con lo de este orden
   const ahora = Date.now(), cifras = { ...nada, entrada: 1500, peticiones: 7 }, tramo = new Date(ahora).toISOString().slice(0, 13);
   const consumo = { ...datos.consumo, personas: [{ nombre: "Ana", yo: true, ...cifras }], herramientas: [{ clave: "claude", nombre: "Claude Code", ...cifras }, { clave: "constructor", nombre: "Otra", ...nada }], horas: [{ tramo, tokens: 1500 }] };
   const ve = (mas, c = consumo) => letras(pintar({ ...e, foco: "consumo", ampliado: true, reloj: ahora, ...mas, datos: { ...datos, consumo: c } }, 80, 40, ahora)).join("\n");
-  const p = ve({ mias: { claude: { n: 1200, cache: 0, peticiones: 5, hora: tramo, sube: ahora } }, recientes: [{ herramienta: "claude", modelo: "modelo-a", entrada: 300, salida: 20, cache: 0, cuando: ahora }] });
-  for (const x of [/Claude Code +activa +7 +(1200|1,2 mil)/, /Total/, /Ana \(tú\)/, /100 %/, /Tokens por hora/, /[\u2801-\u28ff]/, /Lo último que has gastado/, /modelo-a/]) assert.match(p, x);
+  const p = ve({ mias: { claude: { n: 1200, cache: 0, peticiones: 5, hora: tramo, sube: ahora, horas: { [tramo]: 1200 } } }, recientes: [{ herramienta: "claude", modelo: "modelo-a", entrada: 300, salida: 20, cache: 0, cuando: ahora }] });
+  for (const x of [/◆ Claude Code +● activa +7 +(1200|1,2 mil)/, /Total/, /Ana \(tú\)/, /100 %/, /Tokens por hora/, /█/, /ahora/, /Lo último que has gastado/, /modelo-a/]) assert.match(p, x);
   // Una web de antes no manda ni herramientas ni horas.
   assert.match(ve({}, datos.consumo), /Ana \(tú\)/);
+});
+
+test("la entrega: al lado del rótulo si cabe, con lo que falta, y sus teclas se pueden pinchar", () => {
+  const ve = (c, f, mas) => pintar({ ...e, ...mas }, c, f, Date.now(), { color: true, millones: true }), caja = (p) => p.zonas.find((z) => z.t === "panel" && z.v === "entrega");
+  assert.deepEqual([caja(ve(140, 50)).x, caja(ve(140, 50)).y], [81, 0]);
+  for (const [c, f] of [[136, 50], [140, 31]]) assert.equal(caja(ve(c, f)).x, 0);
+  assert.equal(caja(ve(140, 50, { foco: "consumo", ampliado: true })).y, 0);
+  const p = ve(140, 50), dentro = p.zonas.filter((z) => z.t === "tecla" && z.id === "entrega");
+  assert.deepEqual(dentro.map((z) => z.v), ["e", "p"]);
+  for (const z of dentro) assert.equal(letras(p)[z.y][z.x], z.v);
+  assert.match(letras(p).join("\n"), /Os falta: título, descripción/);
 });
 
 test("un aviso nuevo se ilumina sin mover el foco", () => {
   const ve = (suena) => pintar({ ...e, foco: "consumo", suena }, 120, 35, Date.now(), { color: true, millones: true });
   assert.equal(ve(Infinity).foco, "consumo");
   assert.notDeepEqual(ve(Infinity).lineas, ve(0).lineas);
+});
+
+test("lo recién llegado se ilumina, y sin Unicode todo sale en letras normales", () => {
+  const ahora = Date.now(), s = { equipo: "Otro", repo: "a/b", tipo: "commit", titulo: "Nuevo", autor: "leo", numero: null, estado: null, cuando: new Date(ahora).toISOString() };
+  const ve = (frescos) => pintar({ ...e, reloj: ahora, frescos, datos: { ...datos, actividad: [s] } }, 140, 50, ahora, { color: true, millones: true }).lineas;
+  const k = claveDeSuceso(s);
+  assert.notDeepEqual(ve(new Map([[k, ahora]])), ve(new Map()));
+  assert.deepEqual(ve(new Map([[k, ahora - 60_000]])), ve(new Map()));
+  const horas = [{ tramo: new Date(ahora).toISOString().slice(0, 13), tokens: 5 }], personas = [{ nombre: "Ana", yo: true, ...nada, entrada: 9 }], herramientas = ["claude", "codex", "gemini", "opencode", "x"].map((clave) => ({ clave, nombre: clave, ...nada }));
+  for (const [c, f] of [[40, 12], [80, 24], [140, 50]])
+    for (const mas of [{ gira: "enviando" }, { enviado: 1 }]) {
+      const t = letras(pintar({ ...e, ...mas, foco: "consumo", reloj: ahora, proxima: ahora + 5000, cada: 9000, datos: { ...datos, actividad: ["abierta", "fusionada", "cerrada", null].map((estado) => ({ ...s, estado })), consumo: { ...datos.consumo, personas, herramientas, horas } } }, c, f, ahora, { color: true, basico: true })).join("");
+      assert.doesNotMatch(t, /[^\x20-\xff]/);
+    }
 });
 
 test("abierta y sin hora de cierre: ni cuenta atrás ni porcentaje", () => {

@@ -5,24 +5,30 @@ import { estilo } from "./rotulo.mjs";
 
 // La paleta de HackUC3M (DESIGN.md de la web), y el tono más parecido para los terminales de 256 colores.
 const PALETA = {
-  papel: ["255;252;240", 230], crema: ["243;240;223", 255], hueso: ["236;228;217", 254], linea: ["222;203;204", 188],
-  tinta: ["44;20;37", 235], tintaSuave: ["88;68;78", 240], tintaFloja: ["112;95;100", 242],
-  ciruela: ["126;58;107", 96], ciruelaHonda: ["101;47;86", 96], malva: ["196;157;181", 182], malvaHonda: ["158;103;140", 132], azul: ["157;178;193", 109], sombra: ["63;44;22", 236],
-  // Los mismos, apagados: los bordes de los paneles sin foco.
-  malvaTenue: ["135;102;123", 96], malvaHondaTenue: ["112;70;99", 59], azulTenue: ["112;115;131", 66], huesoTenue: ["159;145;145", 245], lineaTenue: ["151;130;137", 243],
-  // Los de cada herramienta de IA, como en la web.
-  claude: ["196;86;47", 166], codex: ["18;138;94", 29], gemini: ["59;127;196", 68],
+  papel: ["255;252;240", 230], crema: ["243;240;223", 255], tinta: ["44;20;37", 235], tintaFloja: ["112;95;100", 242], apagado: ["168;145;159", 247], hueco: ["88;68;80", 239], sombra: ["63;44;22", 236],
+  ciruela: ["126;58;107", 96], ciruelaClara: ["158;103;140", 132], malva: ["215;156;196", 182], dorado: ["233;185;92", 179], azul: ["157;185;214", 146], naranja: ["238;129;82", 209], verde: ["86;197;150", 78], celeste: ["116;174;240", 111],
 };
-const DE_256 = Object.fromEntries(Object.values(PALETA));
+const DE_256 = Object.fromEntries(Object.values(PALETA)), NIVEL = [0, 95, 135, 175, 215, 255];
+/** El color de los 256 que más se parece, para los intermedios de un degradado. */
+function de256(rgb) {
+  const [r, g, b] = rgb.split(";").map((v) => NIVEL.reduce((m, x, n) => (Math.abs(x - v) < Math.abs(NIVEL[m] - v) ? n : m), 0));
+  return (DE_256[rgb] ??= 16 + 36 * r + 6 * g + b);
+}
 const letra = (c) => `38;2;${PALETA[c][0]}`, fondo = (c) => `48;2;${PALETA[c][0]}`;
 export const color = Object.fromEntries(Object.keys(PALETA).map((c) => [c, estilo(letra(c))]));
-export const { papel, ciruela, malva } = color;
-/** `suave` es lo secundario: su color depende de dónde se pinte. `etiqueta`, lo elegido. */
-export const negrita = estilo(1), suave = estilo(2), etiqueta = estilo(`${letra("crema")};${fondo("ciruela")}`), urgente = estilo(`${letra("tinta")};${fondo("malva")}`);
+export const { papel, ciruela } = color;
+/** El color a `t`, de 0 a 1, del camino entre otros dos. */
+export function entre(a, b, t) {
+  const [p, q] = [a, b].map((c) => PALETA[c][0].split(";").map(Number));
+  return estilo(`38;2;${p.map((v, n) => Math.round(v + (q[n] - v) * t)).join(";")}`);
+}
+/** `suave` es lo secundario: su color depende de dónde se pinte. `etiqueta`, lo elegido en una pregunta. `sobre`, tinta sobre un color: lo que destaca. */
+export const negrita = estilo(1), suave = estilo(2), etiqueta = estilo(`${letra("crema")};${fondo("ciruela")}`);
+export const sobre = (c) => estilo(`${letra("tinta")};${fondo(c)};1`);
 /** Los sitios donde se pinta: su texto, su fondo y su color secundario. */
 const SITIOS = {
-  pantalla: ["crema", "tinta", "azul"], hoja: ["tinta", "crema", "tintaFloja"], atras: ["tintaFloja", "tinta", "tintaFloja"],
-  barra: ["linea", "ciruelaHonda", "linea"], sombra: ["sombra", "sombra", "sombra"],
+  pantalla: ["crema", "tinta", "apagado"], hoja: ["tinta", "crema", "tintaFloja"], atras: ["tintaFloja", "tinta", "tintaFloja"],
+  sombra: ["sombra", "sombra", "sombra"],
 };
 
 /** Nada de lo que llega de fuera puede mover el cursor ni cambiar los colores del terminal. Se queda lo que une dos emojis en uno. */
@@ -127,9 +133,11 @@ export function lienzo(columnas, filas) {
 /** Lo que falta por llenar de una medida: con colores es la misma casilla, apagada; sin ellos, un punto. */
 export const RESTO = "▪";
 /** Sin buen Unicode: las letras de siempre. */
-const BASICO = { "╭": "+", "╮": "+", "╰": "+", "╯": "+", "─": "-", "│": "|", "┃": "#", "▌": "|", "█": "#", "▀": '"', "▄": "=", "▓": "#", "▒": "#", "░": ":", "■": "#", "·": ".", "…": ".", "’": "'", "↑": "^", "↓": "v", "•": "*", "←": "<", "→": ">", "✶": "*", "○": "o", "◊": "+", "□": "=", "●": "-" };
-const basica = (x) => (x > "\u2800" && x <= "\u28ff" ? "#" : x === "\u2800" ? " " : (BASICO[x] ?? x));
-const SEGURA = /^[\x20-\x7e\xa1-\xff─-╿▀-▟■\u2800-\u28ff…’]$/;
+const BASICO = {
+  "╭": "+", "╮": "+", "╰": "+", "╯": "+", "─": "-", "│": "|", "┃": "#", "▌": "|", "█": "#", "▀": '"', "▄": "=", "▓": "#", "▒": "#", "░": ":", "■": "#", "·": ".", "…": ".", "–": "-", "’": "'", "↑": "^", "↓": "v", "•": "*", "←": "<", "→": ">", "×": "x",
+  "◆": "*", "◇": "+", "□": "=", "●": "@", "○": "o", "▲": "^", "▼": "v", "✓": "x", "▁": "_", "▂": "_", "▃": "-", "▅": "=", "▆": "=", "▇": "#", "▖": "|", "▘": "/", "▝": "-", "▗": "\\",
+};
+const SEGURA = /^[\x20-\x7e\xa1-\xff─-╿▀-▟■…’]$/;
 function serie(fila, { color = true, millones = true, basico = false }) {
   let r = "", antes = "";
   fila.forEach(([signo, codigos, sitio], x) => {
@@ -139,11 +147,11 @@ function serie(fila, { color = true, millones = true, basico = false }) {
       ? [letra(texto), fondo(base), ...codigos.map((c) => (c === "2" ? letra(otro) : c))].join(";")
       // Sin colores, el fondo de color pasa a ser texto invertido.
       : codigos.map((c) => (/^[1-9]$/.test(c) ? c : /(^|;)48;/.test(c) ? "7" : "")).filter(Boolean).join(";");
-    if (!millones) st = st.replace(/([34]8);2;(\d+;\d+;\d+)/g, (_, k, rgb) => `${k};5;${DE_256[rgb]}`);
+    if (!millones) st = st.replace(/([34]8);2;(\d+;\d+;\d+)/g, (_, k, rgb) => `${k};5;${de256(rgb)}`);
     if (st !== antes) r += `\x1b[0${st && `;${st}`}m`;
     antes = st;
     if (signo === RESTO) signo = color && !basico ? "■" : "·";
-    r += basico ? basica(signo) : signo;
+    r += basico ? (BASICO[signo] ?? signo) : signo;
     // Cada terminal mide los emojis a su manera: después de uno se dice en qué columna se sigue, y los bordes no bailan.
     if (!SEGURA.test(signo)) r += `\x1b[${x + casillas(signo) + 1}G`;
   });

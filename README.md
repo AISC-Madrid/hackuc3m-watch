@@ -23,11 +23,13 @@ La primera vez pide tu clave, que se crea en esa misma página. `--allow-git=roo
 | `?` | Enseña la ayuda |
 | `q` | Sale |
 
-Abajo solo salen las que sirven en cada momento. `c` se ve en la ayuda, y abajo cuando el consumo está apagado.
+Abajo solo salen las que sirven en cada momento; si pulsas `t`, `r`, `p` o `e` cuando no se puede, te dice por qué. `c` se ve en la ayuda, y abajo cuando el consumo está apagado.
 
 **Moverse:** `Tab` o los números del 1 al 6 cambian de panel, las flechas lo desplazan e `Intro` lo amplía. En una ventana pequeña se ve un panel, y los demás quedan en pestañas. Las preguntas salen dentro del programa: `Tab` pasa de un sitio a otro, `Intro` elige, y `Esc` o `q` cierran sin hacer nada (`q` no, mientras escribes).
 
-**Con el ratón:** pincha en los paneles, las pestañas, las teclas de abajo, las listas y los botones, y usa la rueda para desplazar. Una pregunta se cierra en su [×] o pinchando fuera. Mientras está abierto, para copiar texto hay que seleccionarlo con `Mayús` pulsada (en Mac, `Opción` o `Fn`, según el terminal).
+**Con el ratón:** pincha en los paneles, las pestañas, las teclas (también las de los bordes), las listas y los botones, y usa la rueda para desplazar. Una pregunta se cierra en su [×] o pinchando fuera. Mientras está abierto, para copiar texto hay que seleccionarlo con `Mayús` pulsada (en Mac, `Opción` o `Fn`, según el terminal).
+
+**Símbolos:** cada herramienta de IA tiene el suyo: `◆` Claude Code, `■` Codex CLI, `◇` Gemini CLI, `□` OpenCode y `●` las demás. En la actividad, `●` es un commit, `○` una PR abierta, `▲` una fusionada y `▼` una cerrada; lo de tu equipo lleva una marca a la izquierda.
 
 **Colores:** con la variable `NO_COLOR`, sale sin colores. En un terminal de 256 colores, usa los más parecidos; si no tiene Unicode, dibuja los paneles con letras normales.
 

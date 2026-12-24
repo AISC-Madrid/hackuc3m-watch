@@ -1,29 +1,51 @@
 // Lo que se ve. Nada de aquí lee ni envía: con el mismo estado y el mismo tamaño, pinta lo mismo.
+import { stripVTControlCharacters } from "node:util";
 import { pintaDialogo } from "./dialogo.mjs";
 import { ANCHO_LOGO, estilo, logo } from "./rotulo.mjs";
-import { ancho, color, corta, envuelve, etiqueta, lienzo, malva, negrita, papel, RESTO, suave, urgente } from "./terminal.mjs";
+import { ancho, color, corta, entre, envuelve, lienzo, negrita, RESTO, sobre, suave } from "./terminal.mjs";
 
-const REPOS_MAX = 3, ALTO_LOGO = 7;
+const REPOS_MAX = 3, ALTO_LOGO = 7, { dorado, crema, malva, azul, naranja, verde, celeste } = color, clave = (t) => dorado(negrita(t));
 
 const compacta = new Intl.NumberFormat("es-ES", { notation: "compact", maximumSignificantDigits: 3 });
 const cifra = (n) => compacta.format(n).replace(/\s/g, " ");
 const hora = (d) => new Intl.DateTimeFormat("es-ES", { hour: "2-digit", minute: "2-digit" }).format(new Date(d));
 const dia = (d) => new Intl.DateTimeFormat("es-ES", { weekday: "long" }).format(new Date(d));
 const llena = (t, w) => `${t}${" ".repeat(Math.max(0, w - ancho(t)))}`;
-/** Una fila de tabla: el nombre a la izquierda y lo que vale al lado; si es muy estrecho, debajo. */
-const ficha = (nombre, valores, w, como = (x) => x) => {
-  const col = w >= 34 ? 14 : 2, ls = valores.flatMap((v) => envuelve(v, w - col));
-  return [...(col === 2 ? [suave(nombre)] : []), ...ls.map((x, n) => `${col === 2 ? "  " : llena(n ? "" : suave(nombre), col)}${como(x)}`)];
+/** Una fila de ficha: el nombre a la izquierda y lo que vale al lado; si es muy estrecho, debajo. */
+const ficha = (nombre, ls, w) => (w >= 34 ? ls.map((x, n) => `${llena(n ? "" : suave(nombre), 14)}${x}`) : [suave(nombre), ...ls.map((x) => `  ${x}`)]);
+/** Trozos ya con color, uno detrás de otro, en las líneas que hagan falta. */
+function seguidos(trozos, w, entreMedias) {
+  const ls = [""];
+  for (const t of trozos) {
+    if (ls.at(-1) && ancho(ls.at(-1)) + ancho(entreMedias) + ancho(t) > w) ls.push("");
+    ls[ls.length - 1] += `${ls.at(-1) && entreMedias}${t}`;
+  }
+  return ls;
+}
+/** Un texto a cada lado. Si no caben los dos, solo el de la izquierda. */
+const lados = (a, b, w) => (ancho(a) + ancho(b) + 1 > w ? a : `${a}${" ".repeat(w - ancho(a) - ancho(b))}${b}`);
+/** Lo que va en los bordes y en la barra: trozos separados por puntos. Uno que sea `[tecla, texto]` se puede pinchar. */
+function pistas(trozos) {
+  const zonas = [];
+  let t = "", x = 0;
+  for (const p of trozos.filter(Boolean)) {
+    if (t) (t += suave(" · ")), (x += 3);
+    const s = Array.isArray(p) ? `${clave(p[0])} ${p[1]}` : p, w = ancho(s);
+    if (Array.isArray(p)) zonas.push({ x, w, v: p[0] });
+    t += s;
+    x += w;
+  }
+  return { t, w: x, zonas };
+}
+/** Las que quepan; se caen por la izquierda. */
+const quepan = (trozos, w) => {
+  let l = trozos.filter(Boolean);
+  while (l.length && pistas(l).w > w) l = l.slice(1);
+  return pistas(l);
 };
-/** Un texto a cada lado. El de la izquierda se corta si hace falta. */
-const lados = (a, b, w, comoA = (x) => x, comoB = suave) => {
-  const izq = corta(a, w - ancho(b) - 2);
-  return `${comoA(izq)}${" ".repeat(Math.max(1, w - ancho(izq) - ancho(b)))}${comoB(b)}`;
-};
-/** Cuándo pasa algo: con el día, si no es hoy. */
 const cuandoEs = (d, ahora) => `${dia(d) !== dia(ahora) || Math.abs(Date.parse(d) - ahora) > 86_400_000 ? `el ${dia(d)} ` : ""}a las ${hora(d)}`;
-/** Con la hora en su columna. */
-const conHora = (h, ls) => ls.map((x, n) => `${llena(n ? "" : suave(h), 8)}${x}`);
+/** Gira mientras se lee o se envía. */
+const giro = (reloj) => dorado("▖▘▝▗"[Math.floor(reloj / 120) % 4]);
 
 export function cuenta(ms) {
   const s = Math.max(0, Math.ceil(ms / 1000)), d = Math.floor(s / 86400);
@@ -58,10 +80,7 @@ export const QUE_SE_ENVIA = [
   "Cómo apagarlo: con la tecla [c]. Se queda apagado hasta que la pulses otra vez. Lo que ya se haya enviado se borra en la web, en «Terminal».",
 ];
 /** Siempre a la vista mientras se lea y se envíe: aquí la frase más larga que quepa. */
-const soloCifras = (w) => {
-  const frases = ["Se envían solo cifras, nunca lo que escribes", "Solo cifras, nunca lo que escribes", "Solo se envían cifras"];
-  return `${suave(`${frases.find((x) => x.length + 13 <= w) ?? frases[2]} · `)}${negrita("?")}${suave(" detalles")}`;
-};
+const soloCifras = (w) => [suave(["Se envían solo cifras, nunca lo que escribes", "Solo cifras, nunca lo que escribes", "Solo se envían cifras"].find((x) => x.length + 13 <= w) ?? "Solo cifras"), ["?", "detalles"]];
 
 /** Con la elección sin abrir, la web dice que hay track, pero no cuál. */
 const conTrack = (q) => q.con_track ?? !!q.track, elTrack = (q) => q.track ?? (conTrack(q) ? "Asignado, se verá al abrir la elección" : "Sin elegir");
@@ -83,15 +102,15 @@ export function porQueNo(e, k) {
 /** Las teclas que sirven ahora, con su nombre largo y el corto. Sin el corto, solo se cuenta en la ayuda. */
 export function teclas(e) {
   const { datos: d, repo, config } = e, q = d?.equipo, t = [];
-  if (q?.tracks?.length) t.push(["t", conTrack(q) ? "Cambiar de track" : "Elegir track", "Track"]);
+  if (q?.tracks?.length) t.push(["t", conTrack(q) ? "Cambiar de track" : "Elegir track", "track"]);
   if (abierta(e)) {
-    if (repo && q.repositorios.length < REPOS_MAX && !q.repositorios.some((r) => r.toLowerCase() === repo.toLowerCase())) t.push(["r", `Añadir ${repo}`, "Repositorio"]);
-    t.push(["p", "Proyecto", "Proyecto"]);
-    if (q.proyecto && !q.proyecto.entregado_at) t.push(["e", "Entregar", "Entregar"]);
+    if (repo && q.repositorios.length < REPOS_MAX && !q.repositorios.some((r) => r.toLowerCase() === repo.toLowerCase())) t.push(["r", `Añadir ${repo}`, "repositorio"]);
+    t.push(["p", "Proyecto", "proyecto"]);
+    if (q.proyecto && !q.proyecto.entregado_at) t.push(["e", "Entregar", "entregar"]);
   }
-  if (d && d.consumo.estado !== "cerrada") t.push(["c", encendido(config) ? "Apagar el consumo" : "Encender el consumo", encendido(config) ? "" : "Encender IA"]);
-  if (e.codigo === 401 || !config.clave) t.push(["k", "Poner tu clave", "Clave"]);
-  return [...t, ["?", "Ayuda", "Ayuda"], ["q", "Salir", "Salir"]];
+  if (d && d.consumo.estado !== "cerrada") t.push(["c", encendido(config) ? "Apagar el consumo" : "Encender el consumo", encendido(config) ? "" : "encender IA"]);
+  if (e.codigo === 401 || !config.clave) t.push(["k", "Poner tu clave", "clave"]);
+  return [...t, ["?", "Ayuda", "ayuda"], ["q", "Salir", "salir"]];
 }
 
 /** La cuenta atrás de la entrega: lo que falta y para qué, o nada si no hay hora. */
@@ -101,19 +120,20 @@ function plazo({ estado, abre_at, cierra_at }, ahora) {
 }
 
 /** Las herramientas de IA que tienen su símbolo y su color, siempre los mismos. Las demás comparten el malva. */
-const HERRAMIENTAS = { claude: ["✶", "claude", "Claude Code"], codex: ["○", "codex", "Codex CLI"], gemini: ["◊", "gemini", "Gemini CLI"], opencode: ["□", "crema", "OpenCode"] };
-const deHerramienta = (k) => (Object.hasOwn(HERRAMIENTAS, k) ? HERRAMIENTAS[k] : ["●", "malva", k]);
+const HERRAMIENTAS = { claude: ["◆", naranja, "Claude Code"], codex: ["■", verde, "Codex CLI"], gemini: ["◇", celeste, "Gemini CLI"], opencode: ["□", crema, "OpenCode"] };
+const deHerramienta = (k) => (Object.hasOwn(HERRAMIENTAS, k) ? HERRAMIENTAS[k] : ["●", malva, k]), signo = (k) => deHerramienta(k)[1](negrita(deHerramienta(k)[0]));
 const tokens = (p) => p.entrada + p.salida + (p.razonamiento ?? 0), cache = (p) => p.cache_leida + p.cache_escrita;
 const entero = new Intl.NumberFormat("es-ES", { useGrouping: "always" }).format;
 const suma = (l, f) => l.reduce((n, x) => n + f(x), 0);
+const HORA = 3_600_000, ACTIVA_MS = 5 * 60_000, NUEVO_MS = 10 * 60_000, RECIEN_MS = 8000, ESCALON = "▁▂▃▄▅▆▇█";
 
-/** Una medida: `n` de `total` en `w` casillas. */
-function medida(n, total, w, como) {
+/** Una medida: `n` de `total` en `w` casillas, de un color a otro. */
+function medida(n, total, w, a = "ciruelaClara", b = "dorado") {
   const llenas = Math.min(w, n > 0 ? Math.max(1, Math.round((n / Math.max(1, total)) * w)) : 0);
-  return `${como("■".repeat(llenas))}${color.tintaSuave(RESTO.repeat(Math.max(0, w - llenas)))}`;
+  return `${Array.from({ length: llenas }, (_, x) => entre(a, b, x / Math.max(1, w - 1))("■")).join("")}${color.hueco(RESTO.repeat(Math.max(0, w - llenas)))}`;
 }
-/** Una tabla. Cada columna: su nombre, lo que ocupa, cuándo se cae (de más a menos) su texto en cada fila, y si es texto o cifra.
- * Lo que sobre se reparte, y el pico es para la `flexible`. */
+/** Una tabla. Cada columna: su nombre, lo que ocupa, cuándo se cae (de más a menos), su texto en cada fila, y si es texto o cifra. Lo que sobre se
+ * reparte, y el pico es para la `flexible`. */
 function tabla(columnas, filas, w, flexible = 0) {
   let cs = columnas;
   const ocupa = () => suma(cs, (c) => c[1]);
@@ -123,136 +143,183 @@ function tabla(columnas, filas, w, flexible = 0) {
   }
   // Las cifras, a la derecha; los textos, a la izquierda.
   const sobra = w - ocupa(), algo = Math.floor(sobra / cs.length), mide = (c) => c[1] + algo + (c === columnas[flexible] ? sobra - algo * cs.length : 0), pinta = (c, t) => (c[4] ? llena(t, mide(c)) : `${" ".repeat(Math.max(0, mide(c) - ancho(t)))}${t}`);
-  return [suave(cs.map((c) => pinta(c, c[0])).join("")), ...filas.map((f) => cs.map((c) => pinta(c, c[3](f, mide(c)))).join(""))];
+  return [cs.map((c) => pinta(c, suave(c[0]))).join(""), ...filas.map((f) => cs.map((c) => pinta(c, c[3](f, mide(c)))).join(""))];
 }
 const tablaDePersonas = (ps, w) => {
-  const total = suma(ps, tokens), nombre = Math.min(24, w - 16, 2 + Math.max(...ps.map((p) => ancho(p.nombre) + (p.yo ? 5 : 0))));
-  return ps.map((p) => {
-    const cola = `${cifra(tokens(p)).padStart(8)}${`${Math.round((100 * tokens(p)) / Math.max(1, total))} %`.padStart(6)}`;
-    return `${llena((p.yo ? negrita : (x) => x)(corta(`${p.nombre}${p.yo ? " (tú)" : ""}`, nombre - 1)), nombre)}${medida(tokens(p), total, w - nombre - 14, color[p.yo ? "malva" : "malvaHonda"])}${cola}`;
-  });
+  const total = suma(ps, tokens), nombre = Math.min(24, w - 18, 2 + Math.max(...ps.map((p) => ancho(p.nombre) + (p.yo ? 5 : 0))));
+  return ps.map((p) => `${llena((p.yo ? clave : crema)(corta(`${p.nombre}${p.yo ? " (tú)" : ""}`, nombre - 1)), nombre)}${medida(tokens(p), total, w - nombre - 15, "ciruelaClara", p.yo ? "dorado" : "malva")}${negrita(cifra(tokens(p)).padStart(9))}${suave(`${Math.round((100 * tokens(p)) / Math.max(1, total))} %`.padStart(6))}`);
 };
-
-/** Los tokens de cada hora, desde la primera con gasto hasta ahora: `alto` filas de puntos braille, más claras cuanto más arriba, y las horas debajo. */
-export function grafica(horas, w, alto, ahora) {
-  const HORA = 3_600_000, en = new Map(horas.map((h) => [Date.parse(`${h.tramo}:00:00Z`), h.tokens])), fin = Math.max(Math.floor(ahora / HORA) * HORA, ...en.keys());
-  const n = Math.min(24, Math.max(6, (fin - Math.min(...en.keys())) / HORA + 1)), ini = fin - (n - 1) * HORA, mayor = Math.max(1, ...en.values());
-  // Cada casilla tiene 2 × 4 puntos. Una columna de puntos es de la hora que le toque.
-  const alturas = Array.from({ length: w * 2 }, (_, x) => {
-    const v = en.get(ini + Math.floor((x * n) / (w * 2)) * HORA) ?? 0;
-    return v ? Math.max(1, Math.round((v / mayor) * alto * 4)) : 0;
-  });
-  const PUNTOS = [[0x40, 0x04, 0x02, 0x01], [0x80, 0x20, 0x10, 0x08]], TONOS = [color.ciruela, color.malvaHonda, color.malva, color.crema];
-  const filas = Array.from({ length: alto }, (_, y) => {
-    const suelo = (alto - 1 - y) * 4;
-    const t = Array.from({ length: w }, (_, x) => String.fromCharCode(0x2800 + suma([0, 1], (i) => suma([0, 1, 2, 3], (k) => (alturas[x * 2 + i] > suelo + k ? PUNTOS[i][k] : 0))))).join("");
-    return TONOS[Math.min(3, Math.floor(((alto - y - 0.5) / alto) * 4))](t);
-  });
-  // Una hora escrita cada tantas, para que no se toquen.
-  const salto = [1, 2, 3, 4, 6, 12, 24].find((s) => (s * w) / n >= 6) ?? 24;
+/** Lo de las últimas 8 horas de una herramienta, en 8 casillas. */
+function ultimas8(horas, ahora) {
+  const h = Math.floor(ahora / HORA), vs = Array.from({ length: 8 }, (_, n) => horas?.[new Date((h - 7 + n) * HORA).toISOString().slice(0, 13)] ?? 0), mayor = Math.max(...vs);
+  return mayor ? vs.map((v) => (v ? ESCALON[Math.min(7, Math.floor((v / mayor) * 7.99))] : " ")).join("") : "";
+}
+/** Los tokens de cada hora, desde la primera con gasto hasta ahora: una columna por hora, más clara cuanto más arriba, y la de ahora en dorado. */
+function grafica(horas, w, alto, ahora) {
+  const en = new Map(horas.map((h) => [Date.parse(`${h.tramo}:00:00Z`), h.tokens])), fin = Math.max(Math.floor(ahora / HORA) * HORA, ...en.keys());
+  const n = Math.min(24, Math.max(6, (fin - Math.min(...en.keys())) / HORA + 1)), ini = fin - (n - 1) * HORA, mayor = Math.max(1, ...en.values()), de = (k) => Math.floor((k * w) / n);
+  const filas = Array.from({ length: alto }, (_, y) => Array.from({ length: n }, (_, k) => {
+    const v = en.get(ini + k * HORA) ?? 0, a = de(k + 1) - de(k), hueco = a > 2 ? 1 : 0, puntos = v ? Math.max(1, Math.round((v / mayor) * alto * 8)) - (alto - 1 - y) * 8 : 0;
+    return `${(k === n - 1 ? dorado : entre("ciruelaClara", "malva", (alto - y - 0.5) / alto))((puntos > 0 ? ESCALON[Math.min(7, puntos - 1)] : " ").repeat(a - hueco))}${" ".repeat(hueco)}`;
+  }).join(""));
+  // Una hora escrita cada tantas, para que no se toquen. La última es ahora.
+  const salto = [1, 2, 3, 4, 6, 12, 24].find((s) => (s * w) / n >= 6) ?? 24, x = Math.min(de(n - 1), w - 5);
   let eje = "";
-  for (let k = 0; k < n; k += salto) {
-    const x = Math.floor((k * w) / n), t = `${new Date(ini + k * HORA).getHours()} h`;
-    if (x + t.length <= w) eje = llena(eje, x) + t;
+  for (let k = 0; k < n - 1; k += salto) {
+    const t = `${new Date(ini + k * HORA).getHours()} h`;
+    if (de(k) + t.length < x) eje = llena(eje, de(k)) + t;
   }
-  return [...filas, suave(eje)];
+  return [lados(negrita("Tokens por hora"), `${suave("máximo")} ${dorado(cifra(mayor))}`, w), ...filas, `${llena(suave(eje), x)}${clave("ahora")}`];
 }
 
-const tablaDeRecientes = (l, w) => tabla([
-  ["Hora", 7, 0, (x) => suave(hora(x.cuando)), true],
-  ["Herramienta", 14, 3, (x) => corta(deHerramienta(x.herramienta)[2], 12), true],
-  ["Modelo", 15, 0, (x, n) => `${color[deHerramienta(x.herramienta)[1]](deHerramienta(x.herramienta)[0])} ${corta(x.modelo, n - 3)}`, true],
-  ["Entrada", 9, 1, (x) => cifra(x.entrada)], ["Salida", 9, 0, (x) => cifra(x.salida)], ["Caché", 9, 2, (x) => suave(cifra(x.cache))],
-], l, w, 2);
+const tablaDeRecientes = (l, w, reloj) => {
+  const luce = (x, t) => (reloj - x.cuando < RECIEN_MS ? clave(t) : t);
+  return tabla([
+    ["Hora", 7, 0, (x) => luce(x, suave(hora(x.cuando))), true],
+    ["Modelo", 17, 0, (x, n) => `${signo(x.herramienta)} ${luce(x, corta(x.modelo, n - 3))}`, true],
+    ["Entrada", 9, 1, (x) => cifra(x.entrada)], ["Salida", 9, 0, (x) => cifra(x.salida)], ["Caché", 9, 2, (x) => suave(cifra(x.cache))],
+  ], l, w, 1);
+};
 
-/** Lo que falta para poder entregar. */
-const queFalta = (q) => [["track", conTrack(q)], ["repositorio", q.repositorios.length], ["título", q.proyecto?.titulo], ["descripción", q.proyecto?.descripcion]].filter(([, hay]) => !hay).map(([t]) => t).join(", ");
-const nombreDeProyecto = (p) => (p ? `${p.titulo || "Sin título"}, ${p.entregado_at ? `entregado a las ${hora(p.entregado_at)}` : "sin entregar"}` : "Aún no hay");
-const deQuien = (s) => [s.autor, s.repo.split("/")[1]].filter(Boolean).join(", ");
+/** Lo que hace falta para entregar, y si ya está. */
+const pasos = (q) => [["track", conTrack(q)], ["repositorio", !!q.repositorios.length], ["título", !!q.proyecto?.titulo], ["descripción", !!q.proyecto?.descripcion], ["entregado", !!q.proyecto?.entregado_at]];
+const listaDePasos = (q, w) => seguidos(pasos(q).map(([t, hay]) => (hay ? `${verde(negrita("✓"))} ${t}` : naranja(`○ ${t}`))), w, "  ");
+const comoVa = (p) => (p?.entregado_at ? verde(`entregado a las ${hora(p.entregado_at)}`) : naranja("sin entregar"));
+/** Lo mismo en una frase. */
+const queFalta = (e, corto) => {
+  const q = e.datos.equipo, { estado } = e.datos.entrega;
+  if (!q) return suave("Aún no tienes equipo.");
+  if (q.proyecto?.entregado_at) return `${verde(negrita(corto ? "✓ Entregado" : "✓ Entregado."))}${estado !== "abierta" ? "" : corto ? suave(" · se corrige con [p]") : suave(" Se puede corregir con [p] hasta el cierre.")}`;
+  if (estado === "cerrada") return naranja(negrita("Se cerró sin entregar."));
+  const falta = pasos(q).filter(([t, hay]) => !hay && t !== "entregado").map(([t]) => t);
+  if (falta.length) return `${naranja(negrita("Os falta:"))} ${falta.join(", ")}`;
+  return `${naranja(negrita(corto ? "Os falta entregar" : "Os falta entregar."))}${corto || estado !== "abierta" ? "" : suave(" Se puede corregir hasta el cierre.")}`;
+};
 const RECIENTES = "Lo último que has gastado";
-/** Cada panel: su título, el corto para las pestañas, su color, sus líneas para un ancho dado y lo que dice a la derecha del borde. A las líneas les
- * llega `h`, las filas que tienen, si ya se saben; `holgado`, si hay sitio para lo que adorna; y `solo`, si se ve ese panel y nada más. */
+/** Cada suceso: su símbolo, su color y cómo se llama. */
+const SUCESO = { abierta: ["○", dorado, "PR abierta"], fusionada: ["▲", verde, "PR fusionada"], cerrada: ["▼", naranja, "PR cerrada"] }, COMMIT = ["●", azul, "commit"];
+export const claveDeSuceso = (s) => [s.repo, s.tipo, s.numero ?? s.titulo, s.cuando, s.estado].join("|");
+
+/** Cada panel: su título, el corto para las pestañas, su color, sus líneas para un ancho dado, y lo que dice su borde de arriba. A las líneas les llega
+ * `h`, las filas que tienen, si ya se saben; `solo`, si se ve ese panel y nada más; y `esquina`, si va al lado del rótulo. Pueden llevar `porCada`, las
+ * líneas de cada elemento, para poder contarlos, y `pinchar`, las teclas que van dentro. */
 export const PANELES = {
-  entrega: ["Entrega", "Entrega", "malvaHonda", ({ datos: d }, w, ahora, { holgado }) => {
-    const { estado, abre_at, cierra_at } = d.entrega, q = d.equipo, p = plazo(d.entrega, ahora), falta = q && !q.proyecto?.entregado_at && estado !== "cerrada" && (queFalta(q) || "Solo entregar");
-    const datos = q ? [["Proyecto", nombreDeProyecto(q.proyecto)], ...(falta ? [["Falta", falta]] : q.proyecto?.entregado_at && abierta({ datos: d }) ? [["Corregir", "con [p], hasta el cierre"]] : [])] : [];
-    const reloj = p && cuenta(p.queda), grande = p && enGrande(reloj), como = p?.prisa ? malva : (x) => x;
-    const tiempo = estado === "abierta" && !!abre_at && !!cierra_at && Math.min(1, Math.max(0, p.queda / (Date.parse(cierra_at) - Date.parse(abre_at)))), queda = `queda el ${Math.round(100 * tiempo)} %`;
-    if (holgado && p && w >= grande[0].length + 50) {
-      // Las cifras en grande, y lo demás al lado.
-      const izq = grande[0].length + 4, lado = w - izq, l = datos.flatMap(([t, x]) => ficha(t, [corta(x, lado - 14)], lado));
-      if (tiempo !== false) l.push(`${suave(llena("Tiempo", 14))}${medida(1 - tiempo, 1, lado - 16 - queda.length, malva)}  ${suave(queda)}`);
-      return Array.from({ length: Math.max(3, l.length) }, (_, n) => `${llena(como(grande[n] ?? ""), izq)}${l[n] ?? ""}`);
+  entrega: ["Entrega", "Entrega", "dorado", (e, w, ahora, { alto, esquina, solo, basico }) => {
+    const { abre_at, cierra_at, estado } = e.datos.entrega, q = e.datos.equipo, p = plazo(e.datos.entrega, ahora), reloj = p && cuenta(p.queda), grande = p && !basico && enGrande(reloj);
+    // Según se acerca, cambia de color.
+    const como = !p || estado !== "abierta" || p.queda > 6 * HORA ? crema : p.queda > HORA ? dorado : naranja;
+    const parte = estado === "abierta" && !!abre_at && !!cierra_at && Math.min(1, Math.max(0, p.queda / (Date.parse(cierra_at) - Date.parse(abre_at)))), queda = `${Math.round(100 * parte)} %`;
+    const tiempo = (w) => (parte === false ? "" : `${medida(1 - parte, 1, w - 11 - queda.length)}${suave(`  queda el ${queda}`)}`);
+    const primera = p ? como(negrita(reloj)) : negrita({ antes: "Aún no está abierta", abierta: "Abierta", cerrada: "Cerrada" }[estado]), frase = queFalta(e, true);
+    const suyo = q ? [negrita(q.proyecto?.titulo || (q.proyecto ? "Sin título" : "Sin proyecto todavía")), e.sinGuardar ? naranja("cambios sin guardar") : q.proyecto ? comoVa(q.proyecto) : ""] : ["", ""];
+    const x = grande && grande[0].length + 3, puede = abierta(e) && teclas(e).filter(([k]) => k === "e" || k === "p").reverse().map(([k]) => [k, k === "e" ? "entregar" : "editar"]);
+    if (grande && (esquina || alto >= 24) && w >= x + 16) {
+      // En la esquina, lo demás va debajo; en la franja, todo al lado.
+      const titulo = negrita(corta(stripVTControlCharacters(suyo[0]), w - x)), lado = esquina ? [titulo, suyo[1], ""] : [seguidos([titulo, suyo[1]].filter(Boolean), w - x, suave(" · "))[0], tiempo(w - x), ancho(queFalta(e)) > w - x ? frase : queFalta(e)];
+      const l = grande.map((g, n) => `${como(g)}   ${lado[n]}`), t = quepan(puede || [], w - x), sitio = esquina ? 0 : w - x - t.w;
+      if (esquina) l.push(tiempo(w), queFalta(e));
+      return Object.assign(l, { pinchar: esquina || ancho(lado[2]) + 2 <= sitio ? [{ ...t, x: x + sitio, y: 2 }] : [] });
     }
-    const primera = p ? `${suave(p.que)} ${p.prisa ? urgente(` ${reloj} `) : negrita(reloj)}` : negrita({ antes: "Aún no está abierta", abierta: "Abierta", cerrada: "Cerrada" }[estado]);
-    if (w < 60) return [primera, ...datos.flatMap(([t, x]) => ficha(t, [x], w))];
-    const t = datos.map(([t, x]) => `${suave(t)} ${x}`).join("   ");
-    return [tiempo === false ? primera : `${primera}   ${medida(1 - tiempo, 1, w - ancho(primera) - queda.length - 5, malva)}  ${suave(queda)}`, ...(ancho(t) <= w ? (t ? [t] : []) : datos.flatMap(([t, x]) => ficha(t, [x], w)))];
-  }, ({ datos: { entrega: f } }, ahora) => (f.estado === "abierta" && f.cierra_at ? `se cierra ${cuandoEs(f.cierra_at, ahora)}` : f.estado === "antes" && f.abre_at ? `se abre ${cuandoEs(f.abre_at, ahora)}` : "")],
+    if (esquina) return [primera, ...suyo, "", queFalta(e)];
+    if (w < 60) return [p ? `${suave(p.que)} ${primera}` : primera, ...(ancho(frase) > w ? envuelve(stripVTControlCharacters(frase), w) : [frase]), ...(solo && q ? [...seguidos(suyo.filter(Boolean), w, suave(" · ")), ...listaDePasos(q, w)] : [])];
+    const m = parte === false ? 0 : Math.min(30, w - ancho(primera) - ancho(frase) - queda.length - 5);
+    return [`${primera}  ${m > 5 ? `${medida(1 - parte, 1, m)} ${suave(queda)}  ` : ""}${frase}`];
+  }, (e, ahora) => {
+    const f = e.datos.entrega, cuando = f.estado === "abierta" ? f.cierra_at : f.estado === "antes" && f.abre_at;
+    return [cuando && `${suave(`se ${f.estado === "abierta" ? "cierra" : "abre"} ${cuandoEs(cuando, ahora).replace(hora(cuando), "")}`)}${negrita(hora(cuando))}`];
+  }],
   equipo: ["Equipo", "Equipo", "azul", ({ datos: { equipo: q } }, w) => {
     if (!q) return envuelve("Aún no tienes equipo. Se crea en la web.", w);
+    const col = w >= 34 ? w - 14 : w - 2, p = q.proyecto, n = q.personas.length;
     return [
-      ...ficha("Equipo", [q.nombre], w, negrita), ...ficha("Track", [elTrack(q)], w), ...ficha("Proyecto", [nombreDeProyecto(q.proyecto)], w),
-      ...ficha("Repositorios", [q.repositorios.join(", ") || "Ninguno"], w), ...ficha("Personas", [q.personas.join(", ")], w),
+      ...ficha("Equipo", seguidos([clave(corta(q.nombre, col)), suave(`${n} ${n === 1 ? "persona" : "personas"}`)], col, suave(" · ")), w),
+      ...ficha("Track", envuelve(elTrack(q), col).map(conTrack(q) ? crema : naranja), w), ...ficha("Personas", envuelve(q.personas.join(", "), col), w),
+      ...ficha("Repositorios", q.repositorios.length ? seguidos([...q.repositorios.map((r) => celeste(corta(r, col))), suave(`${q.repositorios.length} de ${REPOS_MAX}`)], col, suave(" · ")) : [naranja("Ninguno")], w),
+      ...ficha("Proyecto", p ? seguidos([corta(p.titulo || "Sin título", col), comoVa(p)], col, suave(" · ")) : [suave("Aún no hay")], w),
+      ...listaDePasos(q, w),
     ];
-  }, () => ""],
-  consumo: ["Consumo de IA", "IA", "malva", (e, w, ahora, { h, holgado, solo }) => {
+  }, (e) => { const t = teclas(e).find(([k]) => k === "t"); return [t && ["t", t[1].toLowerCase()]]; }],
+  consumo: ["Consumo de IA", "IA", "malva", (e, w, ahora, { h, alto, solo }) => {
     const { estado, personas: ps, herramientas: hs = [], horas = [] } = e.datos.consumo, mias = e.mias ?? {}, reloj = e.reloj ?? ahora;
-    const dice = estado === "cerrada" ? "Ya no se guarda más." : !encendido(e.config) ? "Apagado: no se envía nada. Pulsa [c] para encenderlo." : e.contando || (estado === "antes" ? "Aún no se envía nada: de momento solo lo ves tú." : "");
-    const l = dice ? envuelve(dice, w).map(suave) : [];
+    const l = [], di = (t, como = suave) => l.push(...envuelve(t, w).map(como));
+    if (estado === "cerrada") di("Ya no se guarda más.");
+    else if (!encendido(e.config)) di("Apagado: no se envía nada. Pulsa [c] para encenderlo.", naranja);
+    else if (e.contando) di(e.contando, e.gira ? dorado : naranja);
+    else if (estado === "antes") di("Aún no se envía nada: de momento solo lo ves tú.");
     // Lo de este ordenador sale en cuanto se lee, aunque la web aún no lo tenga.
-    const solas = Object.keys(mias).filter((k) => !hs.some((x) => x.clave === k)).map((clave) => ({ clave, nombre: deHerramienta(clave)[2], peticiones: mias[clave].peticiones, cache: mias[clave].cache, n: null, mia: mias[clave] }));
-    if (!ps.length && !solas.length) l.push(...(dice ? [] : envuelve(e.leido ? "Aún no hay gasto: ni en los registros de este ordenador ni en tu equipo." : "Aún no ha llegado nada.", w).map(suave)));
-    else {
-      const de = (x) => (Object.hasOwn(mias, x.clave) ? mias[x.clave] : null), activa = (m) => m.sube && reloj - m.sube < ACTIVA_MS;
-      const total = { total: true, peticiones: suma(ps, (p) => p.peticiones) || suma(solas, (x) => x.peticiones), n: suma(ps, tokens), cache: suma(ps, cache) || suma(solas, (x) => x.cache) }, yo = suma(Object.values(mias), (m) => m.n);
-      const filas = [...hs.map((x) => ({ ...x, n: tokens(x), cache: cache(x), mia: de(x) })), ...solas, total], num = (t, f) => (f.total ? negrita(t) : t);
+    const solas = Object.keys(mias).filter((k) => !hs.some((x) => x.clave === k)).map((k) => ({ clave: k, nombre: deHerramienta(k)[2], peticiones: mias[k].peticiones, cache: mias[k].cache, n: null, mia: mias[k] }));
+    if (!ps.length && !solas.length) {
+      if (!l.length) di(e.leido ? "Aún no hay gasto: ni en los registros de este ordenador ni en tu equipo." : "Aún no ha llegado nada.");
+    } else {
+      const de = (x) => (Object.hasOwn(mias, x.clave) ? mias[x.clave] : null), activa = (m) => m.sube && reloj - m.sube < ACTIVA_MS, yo = suma(Object.values(mias), (m) => m.n);
+      const total = { total: true, peticiones: suma(ps, (p) => p.peticiones) || suma(solas, (x) => x.peticiones), n: ps.length ? suma(ps, tokens) : null, cache: suma(ps, cache) || suma(solas, (x) => x.cache) };
+      const filas = [...hs.map((x) => ({ ...x, n: tokens(x), cache: cache(x), mia: de(x) })), ...solas, total], num = (t, f) => (f.total ? clave(t) : t);
       l.push(...tabla([
-        ["Herramienta", 15, 0, (f, n) => (f.total ? negrita("Total") : `${color[deHerramienta(f.clave)[1]](deHerramienta(f.clave)[0])} ${corta(f.nombre, n - 3)}`), true],
-        ["Estado", 11, 4, (f) => (!f.mia ? "" : activa(f.mia) ? malva("activa") : suave("en reposo")), true],
+        ["Herramienta", 15, 0, (f, n) => (f.total ? clave("Total") : `${signo(f.clave)} ${corta(f.nombre, n - 3)}`), true],
+        ["Estado", 12, 4, (f) => (f.total ? "" : !f.mia ? suave("  equipo") : activa(f.mia) ? verde("● activa") : suave("○ en reposo")), true],
         ["Peticiones", 11, 2, (f) => num(entero(f.peticiones), f)],
-        ["Tú", 9, 1, (f) => (f.total ? (yo ? num(cifra(yo), f) : "") : f.mia ? cifra(f.mia.n) : "")],
-        ["Equipo", 9, 0, (f) => (f.n === null || (f.total && !ps.length) ? "" : num(cifra(f.n), f))],
+        ["Tú", 9, 1, (f) => (f.total ? (yo ? num(cifra(yo), f) : "") : f.mia ? negrita(cifra(f.mia.n)) : "")],
+        ["Equipo", 9, 0, (f) => (f.n === null ? "" : num(cifra(f.n), f))],
         ["Caché", 9, 3, (f) => suave(cifra(f.cache))],
-        ["Última", 8, 5, (f) => (f.mia ? suave(f.mia.sube ? haceCuanto(reloj - f.mia.sube).replace("hace ", "") : f.mia.hora ? desdeHora(f.mia.hora, ahora) : "") : "")],
+        ["Última", 8, 5, (f) => (!f.mia ? "" : f.mia.sube ? (activa(f.mia) ? verde : suave)(haceCuanto(reloj - f.mia.sube).replace("hace ", "")) : f.mia.hora ? suave(desdeHora(f.mia.hora, ahora)) : "")],
+        ["Tus 8 h", 11, 6, (f) => (f.mia ? deHerramienta(f.clave)[1](ultimas8(f.mia.horas, ahora)) : "")],
       ], filas, w));
       // Lo que no cabe entero no se pone: está todo al ampliar.
-      const cabe = (n) => solo || h === undefined || l.length + n <= h;
-      if (ps.length && cabe(ps.length + 1)) l.push("", ...tablaDePersonas(ps, w));
-      if (horas.length && cabe(6)) l.push("", lados("Tokens por hora", `máximo ${cifra(Math.max(...horas.map((x) => x.tokens)))}`, w, negrita), ...grafica(horas, w, Math.max(holgado && h === undefined ? 6 : 3, (h ?? 0) - l.length - 3 - (solo && e.recientes?.length ? e.recientes.length + 3 : 0)), ahora));
+      const cabe = (n) => solo || h === undefined || l.length + n <= h, aire = cabe(ps.length + 1) ? 1 : 0, rec = solo && e.recientes?.length ? e.recientes.length + 3 : 0;
+      if (ps.length && cabe(ps.length + aire)) l.push(...(aire ? [""] : []), ...(solo ? [negrita("Quién gasta")] : []), ...tablaDePersonas(ps, w));
+      if (horas.length && cabe(5)) {
+        if (cabe(6)) l.push("");
+        l.push(...grafica(horas, w, Math.min(12, Math.max(h === undefined && alto >= 36 ? 5 : 3, (h ?? 0) - l.length - 2 - rec)), ahora));
+      }
     }
-    if (solo && e.recientes?.length) l.push("", negrita(RECIENTES), ...tablaDeRecientes(e.recientes, w));
+    if (solo && e.recientes?.length) l.push("", negrita(RECIENTES), ...tablaDeRecientes(e.recientes, w, reloj));
     return l;
-  }, (e, ahora) => (e.datos.consumo.estado !== "cerrada" && !encendido(e.config) ? "apagado" : e.datos.consumo.abre_at && e.datos.consumo.estado !== "antes" ? `desde ${cuandoEs(e.datos.consumo.abre_at, ahora).replace("a las", "las")}` : "")],
-  avisos: ["Avisos", "Avisos", "hueso", ({ datos: d }, w, ahora) => {
+  }, (e, ahora) => {
+    const { estado, abre_at } = e.datos.consumo;
+    return [estado === "abierta" && abre_at && suave(`desde ${cuandoEs(abre_at, ahora).replace("a las", "las")}`), estado === "cerrada" ? suave("cerrado") : !encendido(e.config) ? naranja("○ apagado") : e.gira ? `${giro(e.reloj)} ${suave("leyendo")}` : `${verde("●")} ${suave("midiendo")}`];
+  }],
+  avisos: ["Avisos", "Avisos", "dorado", ({ datos: d }, w, ahora) => {
     if (!d.avisos.length) return envuelve("Nada nuevo. Cuando la organización mande un aviso, saldrá aquí y sonará un pitido.", w).map(suave);
-    // Los de los últimos minutos, en negrita.
-    return d.avisos.flatMap((a, n) => [...(n ? [""] : []), ...conHora(hora(a.creado_at), envuelve(a.texto, w - 8).map(ahora - Date.parse(a.creado_at) < 600_000 ? (x) => papel(negrita(x)) : (x) => x))]);
-  }, ({ datos: d }) => (d.avisos.length ? `${d.avisos.length} ${d.avisos.length === 1 ? "aviso" : "avisos"}` : "")],
-  actividad: ["Actividad", "Actividad", "linea", ({ datos: { equipo: q, actividad } }, w, ahora) => {
-    const l = q?.actividad?.sin_leer ? envuelve("Alguno de vuestros repositorios no se puede leer: comprueba que es público.", w).map(negrita) : [];
-    const sucesos = actividad ?? (q?.actividad?.ultimos ?? []).map((s) => ({ ...s, equipo: q.nombre }));
+    return d.avisos.flatMap((a, n) => {
+      const nuevo = ahora - Date.parse(a.creado_at) < NUEVO_MS, ls = envuelve(a.texto, w - 7).map((t, k) => `${k ? " ".repeat(7) : `${clave(hora(a.creado_at))}  `}${nuevo ? negrita(t) : t}`), marca = `  ${sobre("dorado")(" nuevo ")}`;
+      if (nuevo) ancho(ls.at(-1)) + 9 <= w ? (ls[ls.length - 1] += marca) : ls.push(`     ${marca}`);
+      return n ? ["", ...ls] : ls;
+    });
+  }, ({ datos: d }, ahora) => {
+    const n = d.avisos.length, nuevos = d.avisos.filter((a) => ahora - Date.parse(a.creado_at) < NUEVO_MS).length;
+    return [nuevos && clave(`${nuevos} ${nuevos === 1 ? "nuevo" : "nuevos"}`), n && suave(`${n} ${n === 1 ? "aviso" : "avisos"}`)];
+  }],
+  actividad: ["Actividad", "Actividad", "verde", (e, w, ahora, { h }) => {
+    const { equipo: q, actividad } = e.datos, l = q?.actividad?.sin_leer ? envuelve("Alguno de vuestros repositorios no se puede leer: comprueba que es público.", w).map((t) => naranja(negrita(t))) : [];
+    const sucesos = actividad ?? (q?.actividad?.ultimos ?? []).map((s) => ({ ...s, equipo: q.nombre })), antes = l.length;
     if (!sucesos.length) return [...l, suave("Aún no hay commits ni PR.")];
-    // Una línea cada uno: cuándo, de qué equipo, qué y quién. En estrecho, sin lo último.
-    const equipo = Math.min(Math.floor(w * 0.35), 22, 2 + Math.max(...sucesos.map((s) => ancho(s.equipo)))), ancha = w >= 90, quien = ancha ? 2 + Math.min(36, Math.max(...sucesos.map((s) => ancho(deQuien(s))))) : 0, que = w >= 64 ? 14 : 0, hueco = w - 8 - equipo - que - quien;
+    const dos = h === undefined || h - antes >= 6;
     for (const s of sucesos) {
-      const como = s.estado ? { abierta: color.crema, fusionada: malva, cerrada: color.malvaHonda }[s.estado](`PR ${s.estado}`) : suave("commit");
-      l.push(`${suave(llena(haceCuanto(ahora - Date.parse(s.cuando)).replace("hace ", ""), 8))}${llena((s.equipo === q?.nombre ? (x) => malva(negrita(x)) : color.linea)(corta(s.equipo, equipo - 2)), equipo)}${que ? llena(como, que) : ""}${llena(corta(`${s.numero ? `#${s.numero} ` : ""}${s.titulo}`, hueco), hueco)}${ancha ? `  ${suave(corta(deQuien(s), quien - 2).padStart(quien - 2))}` : ""}`);
+      const [simbolo, como, que] = SUCESO[s.estado] ?? COMMIT, suya = s.equipo === q?.nombre, marca = suya ? dorado("▌") : " ", nombre = (n) => (suya ? clave : negrita)(corta(s.equipo, n)), hace = haceCuanto(ahora - Date.parse(s.cuando));
+      const titulo = `${s.numero ? `#${s.numero} ` : ""}${s.titulo}`, luce = e.reloj - e.frescos?.get(claveDeSuceso(s)) < RECIEN_MS ? clave : crema;
+      if (dos) {
+        // Si no cabe todo, se cae primero quién, luego el repositorio y luego qué.
+        const linea = (...mas) => [`${marca}${como(negrita(simbolo))} ${nombre(w - 3)}`, ...mas.filter(Boolean)].join(suave(" · ")), q = como(que), r = suave(s.repo.split("/")[1]), t = suave(hace);
+        l.push([linea(q, r, suave(s.autor), t), linea(q, r, t), linea(q, t), linea(t)].find((x) => ancho(x) <= w) ?? linea(), `${marca}  ${luce(corta(titulo, w - 3))}`);
+      } else {
+        const t = hace.replace("hace ", ""), izq = `${marca}${como(negrita(simbolo))} ${nombre(Math.floor(w * 0.3))}  `;
+        l.push(lados(`${izq}${luce(corta(titulo, w - ancho(izq) - ancho(t) - 2))}`, suave(t), w));
+      }
     }
-    return l;
-  }, ({ datos: d }) => (d.actividad ? "todos los equipos" : "vuestro equipo")],
-  recientes: [RECIENTES, "", "malva", (e, w) => {
+    return Object.assign(l, { porCada: dos ? 2 : 1, antes });
+  }, ({ datos: d }) => [suave("lo nuevo arriba"), suave(d.actividad ? "todos los equipos" : "vuestro equipo")]],
+  recientes: [RECIENTES, "", "naranja", (e, w) => {
     const apagado = !encendido(e.config) || e.datos.consumo.estado === "cerrada";
-    return e.recientes?.length ? tablaDeRecientes(e.recientes, w) : envuelve(apagado ? "Ahora no se está mirando lo que gastas." : "Aquí sale lo que vayas gastando con esto abierto. Se mira cada 2 minutos.", w).map(suave);
-  }, () => "en este ordenador"],
+    return e.recientes?.length ? tablaDeRecientes(e.recientes, w, e.reloj) : envuelve(apagado ? "Ahora no se está mirando lo que gastas." : "Aquí sale lo que vayas gastando con esto abierto. Se mira cada 2 minutos.", w).map(suave);
+  }, () => [suave("cada 2 min"), suave("en este ordenador")]],
 };
 /** Los de las pestañas. «Lo último que has gastado» solo tiene panel si hay sitio; si no, sale al ampliar el consumo. */
 export const ORDEN = ["entrega", "equipo", "consumo", "avisos", "actividad"];
-const NUMERO = [...ORDEN, "recientes"], ACTIVA_MS = 5 * 60_000;
+const NUMERO = [...ORDEN, "recientes"];
 /** La última hora con gasto, que es lo que se sabe de antes de abrir. */
 const desdeHora = (tramo, ahora) => {
-  const n = Math.floor(ahora / 3_600_000) - Date.parse(`${tramo}:00:00Z`) / 3_600_000;
-  return n < 1 ? "esta hora" : `${n} h`;
+  const n = Math.floor(ahora / HORA) - Date.parse(`${tramo}:00:00Z`) / HORA;
+  return n < 1 ? "< 1 h" : `${n} h`;
 };
 
 /** Reparte `alto` filas: a cada uno su mínimo, luego por turnos hasta lo que quiere, y lo que sobre, al que `crece`. */
@@ -265,8 +332,8 @@ function reparte(alto, quiere, minimo, crece) {
 }
 /** Dónde va cada panel en `c` × `alto`. Ancho: la entrega arriba y la actividad abajo, enteras; en medio, equipo y consumo a la izquierda, y avisos y lo
  * último a la derecha. Estrecho: uno debajo de otro, y se caen lo último, la gráfica y el equipo. Nulo si ni así: se ve uno, y los demás en pestañas.
- * `natural(id, ancho)`: las líneas que tiene. */
-export function colocar(c, alto, natural) {
+ * `natural(id, ancho)`: las líneas que tiene. Sin `conEntrega`, es que ya está al lado del rótulo. */
+export function colocar(c, alto, natural, conEntrega = true) {
   const quiere = (id, w) => natural(id, w - 4) + 2;
   if (c < 96 || alto < 20) {
     const minimo = { entrega: Math.min(4, quiere("entrega", c)), equipo: quiere("equipo", c), consumo: 9, avisos: 4, recientes: 5, actividad: 4 };
@@ -280,33 +347,31 @@ export function colocar(c, alto, natural) {
   }
   const izq = Math.round(c * 0.55), der = c - izq, suyo = quiere("equipo", izq), conEquipo = alto >= suyo + 19, eh = conEquipo ? suyo : 0;
   // La gráfica va antes que ver más actividad.
-  const todoIA = eh + quiere("consumo", izq), [arriba, medio, abajo] = reparte(alto, [quiere("entrega", c), todoIA, quiere("actividad", c)], [5, alto >= todoIA + 10 ? todoIA : eh + 9, 5], 1);
+  const todoIA = eh + quiere("consumo", izq), [arriba, medio, abajo] = reparte(alto, [conEntrega ? quiere("entrega", c) : 0, todoIA, quiere("actividad", c)], [conEntrega ? 5 : 0, alto >= todoIA + 10 ? todoIA : eh + 9, 5], 1);
   // Lo último se queda con lo que no necesiten los avisos.
   const avisos = Math.min(quiere("avisos", der), Math.max(6, medio - 9)), ah = medio - avisos >= 5 ? avisos : medio;
   return [
-    { id: "entrega", x: 0, y: 0, w: c, h: arriba }, ...(conEquipo ? [{ id: "equipo", x: 0, y: arriba, w: izq, h: eh }] : []), { id: "consumo", x: 0, y: arriba + eh, w: izq, h: medio - eh },
+    ...(arriba ? [{ id: "entrega", x: 0, y: 0, w: c, h: arriba }] : []), ...(conEquipo ? [{ id: "equipo", x: 0, y: arriba, w: izq, h: eh }] : []), { id: "consumo", x: 0, y: arriba + eh, w: izq, h: medio - eh },
     { id: "avisos", x: izq, y: arriba, w: der, h: ah }, ...(ah < medio ? [{ id: "recientes", x: izq, y: arriba + ah, w: der, h: medio - ah }] : []), { id: "actividad", x: 0, y: arriba + medio, w: c, h: abajo },
   ];
 }
 
-/** La barra de abajo. A la derecha, las teclas, en las filas que hagan falta; a la izquierda, si queda sitio, cuándo se vuelve a leer y el último envío. */
-function barraDeTeclas(e, c, amplia) {
-  if (e.dialogo) return [[{ x: 1, t: corta(e.dialogo.ayuda ?? "", c - 2) }]];
-  const todas = [...teclas(e).filter((t) => t[2]), ...(amplia ? [["Intro", "", e.ampliado ? "Reducir" : "Ampliar"]] : [])], filas = [[]];
-  let x = 1;
-  for (const t of todas) {
-    const w = ancho(t[0]) + 1 + ancho(t[2]);
-    if (x > 1 && x + w > c) filas.push([]), (x = 1);
-    filas.at(-1).push({ x, w, k: t[0], t: `${papel(negrita(t[0]))} ${corta(t[2], c - 6)}` });
-    x += w + 2;
+/** La barra de abajo, en las filas que hagan falta. Si cabe en una, a la izquierda va cuándo se envió y cuándo se vuelve a leer. */
+function barraDeTeclas(e, c) {
+  if (e.dialogo) return [{ x: 1, ...pistas([suave(corta(e.dialogo.ayuda ?? "", c - 2))]) }];
+  const filas = [[]];
+  for (const [k, , t] of teclas(e)) {
+    if (!t) continue;
+    if (filas.at(-1).length && pistas([...filas.at(-1), [k, t]]).w > c - 2) filas.push([]);
+    filas.at(-1).push([k, corta(t, c - 6)]);
   }
-  if (filas.length > 1) return filas;
-  const libre = c - x + 1;
-  for (const b of filas[0]) b.x += libre - 1;
-  if (!e.proxima || !encendido(e.config) || !e.datos || e.datos.consumo.estado === "cerrada") return filas;
-  const falta = Math.max(0, e.proxima - e.reloj), s = Math.ceil(falta / 1000), lee = `${medida(1 - falta / e.cada, 1, 8, malva)} próxima lectura en ${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
-  const t = [`${lee}   ${e.enviado ? `enviado a las ${hora(e.enviado)}` : ""}`, lee].find((t) => ancho(t) + 3 <= libre);
-  return [[...(t ? [{ x: 1, t }] : []), ...filas[0]]];
+  if (filas.length > 1) return filas.map((f) => ({ x: 1, ...pistas(f) }));
+  const p = pistas(filas[0]), der = { ...p, x: Math.max(1, c - 1 - p.w) };
+  if (!e.proxima || !encendido(e.config) || !e.datos || e.datos.consumo.estado === "cerrada") return [der];
+  const falta = Math.max(0, e.proxima - e.reloj), s = Math.ceil(falta / 1000), luego = `${suave("próxima lectura en")} ${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+  const enviado = e.enviado && `${verde(negrita("✓"))} enviado ${suave(hora(e.enviado))}`;
+  const izq = e.gira ? [e.gira, e.gira.split(" ")[0]].map((t) => [`${giro(e.reloj)} ${t}`]) : [[enviado, `${luego} ${medida(1 - falta / e.cada, 1, 8)}`], [enviado, luego], [enviado || luego]];
+  return [{ ...der, izq: izq.map(pistas).find((x) => x.w + 4 <= der.x)?.t }];
 }
 
 /**
@@ -315,56 +380,64 @@ function barraDeTeclas(e, c, amplia) {
  */
 export function pintar(e, c, f, ahora, modo) {
   const l = lienzo(c, f), d = e.datos, { ampliado = false } = e, zonas = [], scroll = { ...e.scroll };
+  const barra = barraDeTeclas(e, c), pie = e.nota ? envuelve(e.nota, c - 2).slice(0, 4).map((x) => clave(x)) : [], alto = () => f - pie.length - barra.length;
   let paneles = ORDEN, foco = e.foco;
-  let barra = barraDeTeclas(e, c, d), y = 0;
-  const alto = () => f - pie.length - barra.length;
-  let pie = e.nota ? envuelve(e.nota, c - 2).slice(0, 4).map((x) => malva(negrita(x))) : [];
-  const zona = (x, y, w, h, t, v) => zonas.push({ x, y, w, h, t, v });
+  const zona = (x, y, w, h, t, v, id) => zonas.push({ x, y, w, h, t, v, id });
+  const ponPistas = (x, y, p, id) => {
+    l.pon(x, y, p.t);
+    for (const z of p.zonas) zona(x + z.x, y, z.w, 1, "tecla", z.v, id);
+  };
 
-  // Arriba, el rótulo. Debajo, qué es esto, la hora y cuánto lleva abierto.
-  const conLogo = c > ANCHO_LOGO + 1 && f >= 32 && modo?.color !== false && !modo?.basico;
-  const quien = e.codigo === 401 ? "La clave no vale" : e.fallo ? "Sin conexión" : d ? "" : e.config.clave ? "Conectando…" : "Sin clave", abierto = Math.floor(((e.reloj ?? 0) - (e.abierto ?? 0)) / 60_000);
-  const lleva = abierto < 1 ? "recién abierto" : `abierto ${abierto < 60 ? `${abierto} min` : `${Math.floor(abierto / 60)} h ${abierto % 60} min`}`, derecha = quien || `${hora(ahora)}${c >= 60 ? `, ${lleva}` : ""}`;
-  if (conLogo) {
-    logo(e.tinta).forEach((x, n) => l.pon(1, n, x));
-    l.pon(1, ALTO_LOGO, lados("HackUC3M Watch, la web interna en tu terminal", derecha, c - 2, suave));
-  } else l.pon(1, 0, lados("HACK UC3M ’27", derecha, c - 2, negrita));
-  y = conLogo ? ALTO_LOGO + 1 : 1;
-  if (e.fallo) for (const x of envuelve(`${e.fallo}${d ? ` Lo de abajo es de las ${hora(e.visto)}.` : ""}`, c - 2)) l.pon(1, y++, negrita(x));
+  // Arriba, el rótulo, y a su lado la entrega si cabe. Debajo, qué es esto, la hora y cuánto lleva abierto.
+  const conLogo = c > ANCHO_LOGO + 1 && f >= 32 && modo?.color !== false && !modo?.basico, esquina = conLogo && c - ANCHO_LOGO - 2 >= 56;
+  const mal = e.codigo === 401 ? "la clave no vale" : e.fallo ? "sin conexión" : d ? "" : e.config.clave ? "conectando…" : "sin clave", min = Math.floor(((e.reloj ?? 0) - (e.abierto ?? 0)) / 60_000);
+  const lleva = min < 1 ? "recién abierto" : `abierto ${min < 60 ? `${min} min` : `${Math.floor(min / 60)} h${min % 60 ? ` ${min % 60} min` : ""}`}`, son = negrita(hora(ahora));
+  const derecha = pistas([...(mal ? [naranja(`○ ${mal}`), son] : c >= 96 ? [`${verde("●")} ${suave("en directo")}`, son] : [`${verde("●")} ${son}`]), c >= 60 && suave(lleva)]).t;
+  if (conLogo) logo(e.tinta).forEach((x, n) => l.pon(1, n, x));
+  l.pon(1, conLogo ? ALTO_LOGO : 0, lados(conLogo ? pistas([negrita("HackUC3M Watch"), suave("la web interna en tu terminal")]).t : clave("HACK UC3M ’27"), derecha, c - 2));
+  let y = conLogo ? ALTO_LOGO + 1 : 1;
+  if (e.fallo) for (const x of envuelve(`${e.fallo}${d ? ` Lo de abajo es de las ${hora(e.visto)}.` : ""}`, c - 2)) l.pon(1, y++, naranja(negrita(x)));
 
-  // Con el panel del consumo a la vista, la frase va en él; si no, encima de la barra.
+  // Con el panel del consumo a la vista, la frase va en su borde; si no, encima de la barra.
   const seCuenta = encendido(e.config) && d?.consumo.estado !== "cerrada", alPie = () => {
     if (!seCuenta) return;
-    pie.push(soloCifras(c - 2));
+    pie.push(pistas(soloCifras(c - 2)).t);
     zona(0, f - barra.length - 1, c, 1, "tecla", "?");
   };
   if (!d) alPie();
 
   if (d) {
-    const holgado = alto() - y >= 24, lineas = (id, w, mas) => PANELES[id][3](e, w, ahora, { holgado, ...mas });
-    const todos = colocar(c, alto() - y, (id, w) => lineas(id, w).length + (id === "consumo" && seCuenta ? 1 : 0)), cajas = ampliado ? null : todos;
-    if (!todos) barra = barraDeTeclas(e, c, false);
-    if (cajas) paneles = NUMERO.filter((id) => cajas.some((b) => b.id === id));
+    const lineas = (id, w, mas) => PANELES[id][3](e, w, ahora, { alto: alto() - y, basico: modo?.basico, ...mas });
+    const todos = colocar(c, alto() - y, (id, w) => lineas(id, w).length, !esquina), cajas = ampliado ? null : todos;
+    if (cajas) paneles = NUMERO.filter((id) => (esquina && id === "entrega") || cajas.some((b) => b.id === id));
     if (!paneles.includes(foco)) foco = cajas ? "actividad" : foco ? "consumo" : "entrega";
     if (!cajas && (foco !== "consumo" || alto() - y < 4)) alPie();
     // Un aviso recién llegado se ilumina un minuto, sin mover de sitio a nadie.
     const suena = (id) => id === "avisos" && ahora < e.suena;
-    const pintaCaja = (b) => {
-      const [nombre, , tono, , junto] = PANELES[b.id], vivo = b.id === foco, borde = suena(b.id) ? (t) => papel(negrita(t)) : color[vivo ? tono : `${tono}Tenue`], fija = b.id === "consumo" && seCuenta ? 1 : 0, h = b.h - 2 - fija;
-      const todo = lineas(b.id, b.w - 4, { h, solo: !cajas }), desde = (scroll[b.id] = Math.min(scroll[b.id] ?? 0, Math.max(0, todo.length - h)));
+    const pintaCaja = (b, solo = false) => {
+      const [nombre, , tono, , arriba] = PANELES[b.id], vivo = b.id === foco || suena(b.id), borde = vivo ? (t) => color[tono](negrita(t)) : color[tono], h = b.h - 2;
+      const todo = lineas(b.id, b.w - 4, { h, solo, esquina: b.esquina }), tope = Math.max(0, todo.length - h), desde = (scroll[b.id] = Math.min(scroll[b.id] ?? 0, tope));
       l.marco(b.x, b.y, b.w, b.h, borde);
-      const rotulo = corta(`${NUMERO.indexOf(b.id) + 1} ${b.id === "equipo" ? d.persona : nombre}`, b.w - 6), dato = junto(e, ahora), como = suena(b.id) ? urgente : vivo ? (modo?.color === false ? etiqueta : (t) => papel(negrita(t))) : color.linea;
-      l.pon(b.x + 2, b.y, ` ${como(rotulo)} `, b.w - 4);
-      if (dato && ancho(rotulo) + ancho(dato) + 9 <= b.w) l.pon(b.x + b.w - 4 - ancho(dato), b.y, ` ${suave(dato)} `);
-      todo.slice(desde, desde + h).forEach((t, k) => l.pon(b.x + 2, b.y + 1 + k, t, b.w - 4));
-      l.barra(b.x + b.w - 1, b.y + 1, h, todo.length, desde, color[tono]);
       zona(b.x, b.y, b.w, b.h, "panel", b.id);
-      if (fija) {
-        const t = soloCifras(b.w - 4);
-        l.pon(b.x + 2, b.y + b.h - 2, t, b.w - 4);
-        zona(b.x + 2, b.y + b.h - 2, Math.min(ancho(t), b.w - 4), 1, "tecla", "?");
-      }
+      const rotulo = corta(b.id === "equipo" ? d.persona : nombre, b.w - 8);
+      l.pon(b.x + 2, b.y, ` ${clave(NUMERO.indexOf(b.id) + 1)} ${(vivo ? sobre(tono) : negrita)(rotulo)} `, b.w - 4);
+      const enBorde = (y, p) => {
+        if (!p.w) return;
+        l.pon(b.x + b.w - 4 - p.w, y, " ".repeat(p.w + 2));
+        ponPistas(b.x + b.w - 3 - p.w, y, p, b.id);
+      };
+      const { porCada: por, antes = 0, pinchar = [] } = todo, ve = Math.max(0, desde - antes), sitio = b.w - 6, amplia = b.id === foco && todos && !b.esquina && ["Intro", solo ? "reducir" : "ampliar"];
+      enBorde(b.y, quepan(arriba(e, ahora), b.w - ancho(rotulo) - 10));
+      enBorde(b.y + b.h - 1, quepan([
+        ...(b.id === "consumo" && seCuenta ? soloCifras(sitio - (amplia && sitio > 50 ? 16 : 0)) : []),
+        tope && por && suave(`${Math.floor(ve / por) + 1}–${Math.floor((desde + h - antes) / por)} de ${(todo.length - antes) / por}`),
+        tope && (desde < tope ? ["↓", "más"] : ["↑", "al principio"]), (b.id !== "consumo" || sitio > 50) && amplia,
+      ], sitio));
+      todo.slice(desde, desde + h).forEach((t, k) => l.pon(b.x + 2, b.y + 1 + k, t, b.w - 4));
+      for (const p of pinchar) if (p.y >= desde && p.y < desde + h) ponPistas(b.x + 2 + p.x, b.y + 1 + p.y - desde, p, b.id);
+      l.barra(b.x + b.w - 1, b.y + 1, h, todo.length, desde, (t) => color[tono](negrita(t)));
     };
+    if (esquina) pintaCaja({ id: "entrega", x: ANCHO_LOGO + 2, y: 0, w: c - ANCHO_LOGO - 2, h: ALTO_LOGO, esquina });
     if (cajas) for (const b of cajas) pintaCaja({ ...b, y: b.y + y });
     else {
       // Pestañas: con número si caben.
@@ -372,39 +445,31 @@ export function pintar(e, c, f, ahora, modo) {
       const n = mide(1, 3) <= c ? 1 : 2, aire = mide(n, 3) <= c ? 1 : 0;
       let x = aire;
       for (const t of nombres) {
-        const s = `${" ".repeat(aire)}${t[n]}${" ".repeat(aire)}`;
-        l.pon(x, y, suena(t[0]) ? urgente(s) : t[0] === foco ? (aire ? etiqueta(s) : malva(negrita(estilo(4)(s)))) : suave(s));
+        const s = `${" ".repeat(aire)}${t[n]}${" ".repeat(aire)}`, tono = PANELES[t[0]][2];
+        l.pon(x, y, suena(t[0]) || t[0] === foco ? sobre(tono)(s) : color[tono](s));
         zona(x, y, s.length, 1, "panel", t[0]);
-        x += s.length + (aire || 1) + (aire ? 0 : 1);
+        x += s.length + (aire ? 1 : 2);
       }
       const b = { id: foco, x: 0, y: y + 1, w: c, h: alto() - y - 1 };
-      if (b.h >= 3) pintaCaja(b);
+      if (b.h >= 3) pintaCaja(b, true);
     }
   }
 
-  pie.forEach((x, n) => l.pon(1, alto() + n, x));
-  const pintaBarra = (viva) => {
-    l.en("barra");
-    barra.forEach((fila, n) => {
-      const by = f - barra.length + n;
-      l.pon(0, by, " ".repeat(c));
-      for (const b of fila) {
-        l.pon(b.x, by, b.t);
-        if (b.k && viva) zona(b.x, by, b.w, 1, "tecla", b.k);
-      }
+  const ponPie = () => {
+    pie.forEach((x, n) => l.pon(1, alto() + n, x));
+    barra.forEach((p, n) => {
+      if (p.izq) l.pon(1, f - barra.length + n, p.izq);
+      ponPistas(p.x, f - barra.length + n, p);
     });
-    l.en("pantalla");
   };
-  pintaBarra(true);
+  ponPie();
   let hecho = null;
   if (e.dialogo) {
-    const abajo = alto();
+    l.apaga();
+    ponPie();
     // Con una pregunta, solo sirve la pregunta.
     zonas.length = 0;
-    l.apaga();
-    pie.forEach((x, n) => l.pon(1, abajo + n, x));
-    pintaBarra(false);
-    hecho = pintaDialogo(l, e.dialogo, f < 40 ? 0 : y, abajo);
+    hecho = pintaDialogo(l, e.dialogo, f < 40 ? 0 : y, alto());
     zonas.push(...hecho.zonas);
     scroll.dialogo = hecho.scroll;
   }

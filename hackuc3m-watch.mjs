@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import { CARPETA, claveDe, contar, subidas } from "./consumo.mjs";
 import { campo, campoVivo, mete, pincha, pulsa } from "./dialogo.mjs";
-import { encendido, ORDEN, pintar, porQueNo, QUE_SE_ENVIA, repoDeGit, teclas } from "./pantalla.mjs";
+import { claveDeSuceso, encendido, ORDEN, pintar, porQueNo, QUE_SE_ENVIA, repoDeGit, teclas } from "./pantalla.mjs";
 import { lector, limpio, limpioParrafos, negrita, suave } from "./terminal.mjs";
 
 const CONFIG = join(CARPETA, "config.json");
@@ -43,7 +43,7 @@ async function programa() {
   config.maquina ??= randomUUID();
   guardar();
 
-  const e = { config, datos: null, fallo: "", codigo: 0, visto: 0, repo: "", nota: "", contando: "", enviado: 0, leido: 0, foco: "", ampliado: false, scroll: {}, dialogo: null, abierto: Date.now(), cada: ENVIO_MS, mias: {}, recientes: [] };
+  const e = { config, datos: null, fallo: "", codigo: 0, visto: 0, repo: "", nota: "", contando: "", enviado: 0, leido: 0, foco: "", ampliado: false, scroll: {}, dialogo: null, abierto: Date.now(), cada: ENVIO_MS, mias: {}, recientes: [], frescos: new Map() };
   const oidos = new Set(), enviadas = new Map();
   let desfase = 0, primera = true, borrador = {}, turno = null, cambio = 0, leidasAntes = null, visto = { zonas: [], paneles: ORDEN, max: 80 }, pintadas = [], luego = null;
   const { env, stdin, stdout } = process, idioma = env.LC_ALL || env.LC_CTYPE || env.LANG || "";
@@ -62,6 +62,7 @@ async function programa() {
     luego = null;
     const columns = stdout.columns || 80, rows = stdout.rows || 24;
     e.reloj = Date.now();
+    e.sinGuardar = Object.keys(borrador).length > 0;
     const p = pintar(e, columns, rows, Date.now() + desfase, modo);
     // Solo las líneas que cambian, y de una vez: sin parpadeo. Si cambia el tamaño, todas.
     const todas = visto.columns !== columns || visto.rows !== rows;
@@ -97,6 +98,9 @@ async function programa() {
       for (const a of nuevos) oidos.add(a.id);
       if (nuevos.length && !primera) escribe("\x07");
       if (nuevos.length && !primera) e.suena = Date.now() + desfase + SUENA_MS;
+      // Lo que no estaba la vez anterior se ilumina unos segundos.
+      const sucesos = (x) => (x?.actividad ?? x?.equipo?.actividad?.ultimos ?? []).map(claveDeSuceso), antes = new Set(sucesos(e.datos));
+      if (e.datos) for (const k of sucesos(d)) if (!antes.has(k)) e.frescos.set(k, Date.now());
       primera = false;
       Object.assign(e, { datos: d, fallo: "", codigo: 0, visto: Date.now() });
     } catch (x) {
@@ -110,12 +114,15 @@ async function programa() {
   function apunta(leidas) {
     const ya = Date.now(), nuevas = leidasAntes ? subidas(leidasAntes, leidas) : [], mias = {};
     for (const f of leidas) {
-      const x = (mias[f.herramienta] ??= { n: 0, cache: 0, peticiones: 0, hora: "", sube: e.mias[f.herramienta]?.sube ?? 0 });
+      const x = (mias[f.herramienta] ??= { n: 0, cache: 0, peticiones: 0, horas: {}, hora: "", sube: e.mias[f.herramienta]?.sube ?? 0 });
       if (f.tipo === "dia") {
         x.n += f.entrada + f.salida + f.razonamiento;
         x.cache += f.cache_leida + f.cache_escrita;
         x.peticiones += f.peticiones;
-      } else if (f.tramo > x.hora) x.hora = f.tramo;
+      } else {
+        x.horas[f.tramo] = (x.horas[f.tramo] ?? 0) + f.entrada + f.salida;
+        if (f.tramo > x.hora) x.hora = f.tramo;
+      }
     }
     for (const x of nuevas) mias[x.herramienta].sube = ya;
     e.mias = mias;
@@ -129,20 +136,21 @@ async function programa() {
     turno ??= (async () => {
       const vez = cambio, estado = () => e.datos?.consumo.estado, sigue = () => encendido(config) && vez === cambio && estado() && estado() !== "cerrada";
       if (!sigue()) return;
-      const di = (t) => {
-        e.contando = t;
+      const di = (t, gira = "") => {
+        Object.assign(e, { contando: t, gira });
         dibuja();
       };
+      const giros = setInterval(dibuja, 120);
       try {
-        if (!e.leido) di("Leyendo tus registros…");
+        di(e.leido ? "" : "Leyendo tus registros…", "leyendo tus registros");
         // Antes de que se abra, lo de hoy.
         const { abre_at } = e.datos.consumo, leidas = await contar(estado() === "abierta" && abre_at ? abre_at : new Date(new Date().setHours(0, 0, 0, 0)).toISOString()).catch(() => {
           throw Object.assign(new Error("No se ha podido leer el consumo. Se reintenta solo."), { codigo: -1 });
         });
         if (!sigue()) return;
         apunta(leidas);
-        di("");
-        if (estado() !== "abierta") return;
+        if (estado() !== "abierta") return di("");
+        di("", "enviando");
         const filas = leidas.filter((f) => enviadas.get(claveDe(f)) !== JSON.stringify(f));
         for (let n = 0; n < filas.length; n += FILAS_POR_ENVIO) {
           if (!sigue() || estado() !== "abierta") return;
@@ -155,6 +163,9 @@ async function programa() {
         if (filas.length) await actualizar();
       } catch (x) {
         di(x.codigo ? x.message : "Sin conexión. Se reintenta solo.");
+      } finally {
+        clearInterval(giros);
+        e.gira = "";
       }
     })().finally(() => {
       turno = null;
@@ -354,7 +365,11 @@ async function programa() {
     } else if (d) cierra(pincha(d, z, x));
     else if (!z) return;
     else if (z.t === "panel") e.foco = z.v;
-    else if (z.v === "Intro") tecla("intro");
+    else if (z.v === "Intro") {
+      e.foco = z.id;
+      tecla("intro");
+    } else if (z.v === "↓") desplaza(z.id, 4);
+    else if (z.v === "↑") e.scroll[z.id] = 0;
     else accion(z.v);
   }
   const lee = lector((x) => {
