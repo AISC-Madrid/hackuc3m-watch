@@ -27,6 +27,11 @@ export function cuenta(ms) {
   return d ? `${d} d ${reloj}` : reloj;
 }
 
+export function haceCuanto(ms) {
+  const m = Math.floor(ms / 60_000);
+  return m < 1 ? "ahora" : m < 60 ? `hace ${m} min` : `hace ${Math.floor(m / 60)} h`;
+}
+
 /** El repositorio de GitHub de una dirección de git, sin el usuario ni la clave que pueda llevar dentro. */
 export const repoDeGit = (remoto) => remoto.trim().match(/(?:^|@|\/\/)github\.com[:/]([a-z\d][a-z\d-]*\/[\w.-]+?)(?:\.git)?\/?$/i)?.[1] ?? "";
 
@@ -47,6 +52,7 @@ const abierta = (e) => e.datos?.entrega.estado === "abierta" && !!e.datos.equipo
 /** Las teclas que sirven ahora. */
 export function teclas(e) {
   const { datos: d, repo, config } = e, q = d?.equipo, t = [];
+  if (q?.tracks?.length) t.push(["t", q.track ? "Cambiar de track" : "Elegir track"]);
   if (abierta(e)) {
     if (repo && q.repositorios.length < REPOS_MAX && !q.repositorios.some((r) => r.toLowerCase() === repo.toLowerCase())) t.push(["r", `Añadir ${repo}`]);
     t.push(["p", "Proyecto"]);
@@ -100,6 +106,15 @@ export function pintar(e, columnas, filas, ahora) {
       l.push(`${quien} ${cifra.format(tokens(p)).padStart(9)}  ${malva("▄".repeat(lleno))}${" ".repeat(barra - lleno)}  ${suave(`${cifra.format(p.cache_leida + p.cache_escrita)} de caché`)}`);
     }
     if (!c.personas.length && c.estado !== "antes") l.push(suave("Aún no ha llegado nada."));
+    // Al final: si no cabe todo, es lo primero que se deja de ver.
+    const { ultimos = [], sin_leer } = q?.actividad ?? {};
+    if (ultimos.length || sin_leer) l.push("", negrita("Lo último en GitHub"));
+    if (sin_leer) parrafo("Alguno de vuestros repositorios no se puede leer: comprueba que es público.");
+    for (const s of ultimos) {
+      const detras = [s.estado && `PR ${s.estado}`, s.autor, q.repositorios.length > 1 && s.repo.split("/")[1], haceCuanto(ahora - Date.parse(s.cuando))].filter(Boolean).join(" · ");
+      const texto = [...`${s.numero ? `#${s.numero} ` : ""}${s.titulo}`], hueco = Math.max(12, ancho - largo(detras) - 2);
+      l.push(`${texto.length > hueco ? `${texto.slice(0, hueco - 1).join("")}…` : texto.join("")}  ${suave(detras)}`);
+    }
   }
   const pie = [...(e.nota ? envuelve(e.nota, ancho).map(negrita) : []), ...envuelve(teclas(e).map(([t, x]) => `[${t}]\u00a0${x.replaceAll(" ", "\u00a0")}`).join("\u00a0\u00a0 "), ancho).map((x) => x.replace(/\[\w\]/g, negrita))];
   const cabe = () => l.slice(0, Math.max(0, filas - pie.length - 1));
