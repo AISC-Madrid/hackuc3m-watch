@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { stripVTControlCharacters } from "node:util";
-import { colocar, cuenta, faltaAviso, haceCuanto, ORDEN, pintar, repoDeGit, teclas } from "./pantalla.mjs";
+import { colocar, cuenta, faltaAviso, haceCuanto, pintar, repoDeGit, teclas } from "./pantalla.mjs";
 import { ancho } from "./terminal.mjs";
 
 const nada = { entrada: 0, salida: 0, razonamiento: 0, cache_leida: 0, cache_escrita: 0, peticiones: 0 };
@@ -50,21 +50,23 @@ test("llena la ventana justa en cualquier tamaño, con todo a mano", () => {
       const p = pintar({ ...e, ...extra }, c, f, Date.now());
       dentro(p, c, f);
       if (c >= 40) assert.match(letras(p).join(" "), /Salir/);
-      if (c >= 40 && extra.datos !== null) for (const id of ORDEN) assert.ok(p.zonas.some((z) => z.t === "panel" && z.v === id), `${id} en ${c}×${f}`);
+      if (c >= 40 && extra.datos !== null) for (const id of p.paneles) assert.ok(p.zonas.some((z) => z.t === "panel" && z.v === id), `${id} en ${c}×${f}`);
+      if (c >= 40 && extra.datos !== null) for (const id of ["entrega", "consumo", "avisos", "actividad"]) assert.ok(p.paneles.includes(id));
     }
 });
 
-test("los paneles: en columnas si hay ancho, y todos llegan abajo; si no caben, en pestañas", () => {
-  const de = (c, alto) => colocar(c, alto, () => 8);
-  assert.equal(new Set(de(80, 22).map((b) => b.x)).size, 2);
-  assert.equal(new Set(de(200, 40).map((b) => b.x)).size, 3);
-  assert.equal(new Set(de(60, 40).map((b) => b.x)).size, 1);
-  assert.equal(de(40, 9), null);
-  for (const [c, alto] of [[60, 40], [80, 22], [131, 30], [200, 40]]) {
-    const cajas = de(c, alto);
-    assert.equal(Math.max(...cajas.map((b) => b.x + b.w)), c);
-    for (const x of new Set(cajas.map((b) => b.x))) assert.equal(Math.max(...cajas.filter((b) => b.x === x).map((b) => b.y + b.h)), alto);
-  }
+test("los paneles llenan el hueco sin pisarse; si no caben, en pestañas", () => {
+  const ids = (c, alto) => colocar(c, alto, () => 8)?.map((b) => b.id);
+  assert.deepEqual(ids(200, 45), ["entrega", "equipo", "consumo", "avisos", "recientes", "actividad"]);
+  assert.ok(!ids(100, 22).includes("equipo"));
+  assert.ok(!ids(80, 34).includes("recientes"));
+  assert.equal(ids(40, 9), undefined);
+  for (const [c, alto] of [[60, 60], [80, 22], [96, 20], [120, 26], [131, 30], [200, 40], [320, 90]])
+    for (const n of [1, 5, 8, 30]) {
+      const cajas = colocar(c, alto, () => n) ?? [], casillas = new Set();
+      for (const b of cajas) for (let y = b.y; y < b.y + b.h; y++) for (let x = b.x; x < b.x + b.w; x++) casillas.add(`${x},${y}`);
+      if (cajas.length) assert.deepEqual([casillas.size, cajas.reduce((s, b) => s + b.w * b.h, 0)], [c * alto, c * alto], `${n} líneas en ${c}×${alto}`);
+    }
 });
 
 test("lo que no cabe se desplaza, sin pasarse del final", () => {
@@ -80,7 +82,6 @@ test("antes del primer envío se ve entero qué se envía; si no cabe o se tapa,
   const p = ve({}), texto = letras(p).join(" ").replace(/[│\s]+/g, " ");
   assert.ok(p.aviso);
   for (const x of [/pulsa \[c\]/, /tokens y peticiones de cada herramienta y modelo por día/, /número al azar/, /Nunca lo que escribes, las respuestas, tu código/, /solo la suma de todo el mundo\./, /Primer envío en 20 s/]) assert.match(texto, x);
-  assert.ok(p.zonas.some((z) => z.t === "tecla" && z.v === "c"));
   assert.ok(!ve({ avisado: true }).aviso && !ve({ consumo: false }).aviso);
   assert.ok(!ve({}, 80, 24, { dialogo: { titulo: "Otra cosa", botones: [["Cerrar", null]], foco: 0 } }).aviso);
   assert.ok(faltaAviso({ ...e, config: { consumo: true } }));
@@ -89,19 +90,32 @@ test("antes del primer envío se ve entero qué se envía; si no cabe o se tapa,
   assert.match(letras(ve({}, 40, 12)).join(" "), /Agranda/);
 });
 
-test("la actividad del equipo: lo último, con quién y cuándo", () => {
+test("la actividad: la de todos los equipos, o la del tuyo si la web no manda más", () => {
   const ahora = Date.now(), hace = (min) => new Date(ahora - min * 60_000).toISOString();
-  const ultimos = [{ repo: "acme/imprenta", tipo: "pr", titulo: "Tinta ".repeat(40), autor: "ana", numero: 4, estado: "fusionada", cuando: hace(3) }, { repo: "acme/imprenta", tipo: "commit", titulo: "Papel", autor: "leo", numero: null, estado: null, cuando: hace(130) }];
-  const ve = (actividad) => letras(pintar({ ...e, foco: "github", ampliado: true, datos: { ...datos, equipo: { ...datos.equipo, actividad } } }, 80, 24, ahora)).join("\n");
-  assert.match(ve({ ultimos, sin_leer: false }), /│ 3 min   #4 Tinta .*… │\n│ +PR fusionada  ana +│\n│ 2 h     Papel +│\n│ +leo +│/);
-  assert.match(ve({ ultimos: [], sin_leer: true }), /comprueba que es público/);
+  const pr = { repo: "acme/imprenta", tipo: "pr", titulo: "Tinta ".repeat(40), autor: "ana", numero: 4, estado: "fusionada", cuando: hace(3) }, commit = { repo: "acme/globo", tipo: "commit", titulo: "Papel", autor: "leo", numero: null, estado: null, cuando: hace(130) };
+  const ve = (suya, actividad) => letras(pintar({ ...e, foco: "actividad", ampliado: true, datos: { ...datos, actividad, equipo: { ...datos.equipo, actividad: suya } } }, 80, 24, ahora)).join("\n");
+  const todos = ve({ ultimos: [pr], sin_leer: false }, [{ ...pr, equipo: "Prueba" }, { ...commit, equipo: "Otro" }]);
+  assert.match(todos, /todos los equipos/);
+  assert.match(todos, /│ 3 min +Prueba +PR fusionada +#4 Tinta .*…/);
+  assert.match(todos, /│ 2 h +Otro +commit +Papel/);
+  assert.match(ve({ ultimos: [commit], sin_leer: false }), /vuestro equipo[^]*Prueba +commit +Papel/);
+  assert.match(ve({ ultimos: [], sin_leer: true }, []), /comprueba que es público/);
   assert.match(ve({ ultimos: [], sin_leer: false }), /Aún no hay commits ni PR/);
   assert.equal(haceCuanto(-5000), "ahora");
 });
 
-test("el consumo: por persona, y por herramienta lo de este ordenador", () => {
-  const p = letras(pintar({ ...e, foco: "consumo", ampliado: true, enviado: 1, propio: { claude: { n: 1500, cache: 0 }, otra: { n: 20, cache: 0 } } }, 80, 24, Date.now())).join("\n");
-  assert.match(p, /Ana \(tú\)/);
-  assert.match(p, /Claude Code +1500|Claude Code +1,5 mil/);
-  assert.match(p, /otra +20/);
+test("el consumo: por herramienta, por persona y por horas, con lo de este ordenador", () => {
+  const ahora = Date.now(), cifras = { ...nada, entrada: 1500, peticiones: 7 }, tramo = new Date(ahora).toISOString().slice(0, 13);
+  const consumo = { ...datos.consumo, personas: [{ nombre: "Ana", yo: true, ...cifras }], herramientas: [{ clave: "claude", nombre: "Claude Code", ...cifras }, { clave: "constructor", nombre: "Otra", ...nada }], horas: [{ tramo, tokens: 1500 }] };
+  const ve = (mas, c = consumo) => letras(pintar({ ...e, foco: "consumo", ampliado: true, reloj: ahora, ...mas, datos: { ...datos, consumo: c } }, 80, 40, ahora)).join("\n");
+  const p = ve({ mias: { claude: { n: 1200, cache: 0, peticiones: 5, hora: tramo, sube: ahora } }, recientes: [{ herramienta: "claude", modelo: "modelo-a", entrada: 300, salida: 20, cache: 0, cuando: ahora }] });
+  for (const x of [/Claude Code +activa +7 +(1200|1,2 mil)/, /Total/, /Ana \(tú\)/, /100 %/, /Tokens por hora/, /[\u2801-\u28ff]/, /Lo último que has gastado/, /modelo-a/]) assert.match(p, x);
+  // Una web de antes no manda ni herramientas ni horas.
+  assert.match(ve({}, datos.consumo), /Ana \(tú\)/);
+});
+
+test("un aviso nuevo se ilumina sin mover el foco", () => {
+  const ve = (suena) => pintar({ ...e, foco: "consumo", suena }, 120, 35, Date.now(), { color: true, millones: true });
+  assert.equal(ve(Infinity).foco, "consumo");
+  assert.notDeepEqual(ve(Infinity).lineas, ve(0).lineas);
 });

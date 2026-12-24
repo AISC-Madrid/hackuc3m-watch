@@ -161,7 +161,7 @@ export function pintaDialogo(l, d, arriba, abajo, entero = false) {
     filas.at(-1).push({ x: bx, a, t, b });
     bx += a + 2;
   }
-  const fijo = 2 + 1 + filas.length + (error.length && error.length + 1), sitio = abajo - arriba, hueco = Math.min(c.length, Math.max(1, sitio - fijo));
+  const pies = d.botones.length ? 1 + filas.length : 0, fijo = 2 + pies + (error.length && error.length + 1), sitio = abajo - arriba, hueco = Math.min(c.length, Math.max(1, sitio - fijo));
   if (entero && (hueco < c.length || w < 30)) return null;
   const tope = c.length - hueco;
   let desde = Math.min(d.scroll ?? 0, tope);

@@ -33,6 +33,21 @@ export function filasDe(graph, horas, abre) {
   return [...filas.values()];
 }
 
+/** Lo que ha subido entre dos lecturas, por herramienta y modelo. No sale de este ordenador: solo se enseña. */
+export function subidas(antes, ahora) {
+  const sale = new Map(), viejas = new Map(antes.map((f) => [claveDe(f), f]));
+  for (const f of ahora) {
+    if (f.tipo !== "dia") continue;
+    const v = viejas.get(claveDe(f)), mas = (k) => Math.max(0, f[k] - (v?.[k] ?? 0)), k = `${f.herramienta}|${f.modelo}`;
+    const x = sale.get(k) ?? { herramienta: f.herramienta, modelo: f.modelo, entrada: 0, salida: 0, cache: 0 };
+    x.entrada += mas("entrada");
+    x.salida += mas("salida") + mas("razonamiento");
+    x.cache += mas("cache_leida") + mas("cache_escrita");
+    if (x.entrada + x.salida + x.cache) sale.set(k, x);
+  }
+  return [...sale.values()];
+}
+
 /** Siempre con `--offline`: sin eso, tokscale usa por su cuenta sesiones de otros programas, como la de Cursor. */
 async function leer(...args) {
   const { stdout } = await promisify(execFile)(process.execPath, [fileURLToPath(import.meta.resolve("tokscale/bin.js")), ...args, "--offline", "--no-spinner"], {

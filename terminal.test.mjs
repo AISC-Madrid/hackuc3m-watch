@@ -16,15 +16,11 @@ test("mide y parte bien los textos, también con letras anchas", () => {
   assert.equal(corta("日本語です", 6), "日本…");
 });
 
-test("pintar encima de media letra ancha no descoloca la línea, y los filetes se unen", () => {
+test("pintar encima de media letra ancha no descoloca la línea", () => {
   const l = lienzo(6, 3), limpia = () => l.lineas({ color: false }).map((x) => x.replace(/\x1b\[[\d;]*[mG]/g, ""));
   l.pon(0, 0, "日本語");
   l.pon(1, 0, "x");
   assert.equal(limpia()[0], " x本語");
-  const m = lienzo(5, 3);
-  m.marco(0, 0, 3, 3, (x) => x);
-  m.marco(2, 0, 3, 3, (x) => x);
-  assert.deepEqual(m.lineas({ color: false }).map((x) => x.replace(/\x1b\[[\d;]*m/g, "")), ["┌─┬─┐", "│ │ │", "└─┴─┘"]);
 });
 
 test("entiende teclas, ratón y pegado, aunque lleguen a trozos", async () => {

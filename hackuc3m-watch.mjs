@@ -7,14 +7,14 @@ import { randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { promisify } from "node:util";
-import { CARPETA, claveDe, contar } from "./consumo.mjs";
+import { CARPETA, claveDe, contar, subidas } from "./consumo.mjs";
 import { campo, campoVivo, mete, pincha, pulsa } from "./dialogo.mjs";
 import { encendido, faltaAviso, ORDEN, pintar, repoDeGit, teclas } from "./pantalla.mjs";
 import { lector, limpio, limpioParrafos, negrita, suave } from "./terminal.mjs";
 
 const CONFIG = join(CARPETA, "config.json");
 /** `AVISO_MS`: lo que está a la vista qué se envía, antes del primer envío. */
-const CADA_MS = 60_000, ENVIO_MS = 120_000, AVISO_MS = 20_000, FILAS_POR_ENVIO = 400;
+const CADA_MS = 60_000, ENVIO_MS = 120_000, AVISO_MS = 20_000, SUENA_MS = 60_000, RECIENTES_MAX = 30, FILAS_POR_ENVIO = 400;
 const espera = (ms) => new Promise((r) => setTimeout(r, ms));
 
 async function programa() {
@@ -44,9 +44,9 @@ async function programa() {
   config.maquina ??= randomUUID();
   guardar();
 
-  const e = { config, datos: null, fallo: "", codigo: 0, visto: 0, repo: "", nota: "", contando: "", enviado: 0, espera: AVISO_MS, foco: "entrega", ampliado: false, scroll: {}, dialogo: null, propio: {} };
+  const e = { config, datos: null, fallo: "", codigo: 0, visto: 0, repo: "", nota: "", contando: "", enviado: 0, espera: AVISO_MS, foco: "", ampliado: false, scroll: {}, dialogo: null, abierto: Date.now(), cada: ENVIO_MS, mias: {}, recientes: [] };
   const oidos = new Set(), enviadas = new Map();
-  let desfase = 0, primera = true, borrador = {}, turno = null, cambio = 0, alaVista = 0, visto = { zonas: [], max: 80 }, pintadas = [], luego = null;
+  let desfase = 0, primera = true, borrador = {}, turno = null, cambio = 0, alaVista = 0, leidasAntes = null, visto = { zonas: [], paneles: ORDEN, max: 80 }, pintadas = [], luego = null;
   const { env, stdin, stdout } = process, idioma = env.LC_ALL || env.LC_CTYPE || env.LANG || "";
   const modo = { color: !env.NO_COLOR, millones: stdout.getColorDepth() >= 24, basico: env.TERM === "linux" || (process.platform !== "win32" && !!idioma && !/utf-?8/i.test(idioma)) };
   const escribe = (t) => stdout.write(t);
@@ -69,6 +69,7 @@ async function programa() {
       guardar();
       consumo();
     }
+    e.reloj = Date.now();
     const p = pintar(e, columns, rows, Date.now() + desfase, modo);
     alaVista = p.aviso ? alaVista || Date.now() : 0;
     // Solo las líneas que cambian, y de una vez: sin parpadeo. Si cambia el tamaño, todas.
@@ -103,8 +104,7 @@ async function programa() {
       const nuevos = d.avisos.filter((a) => !oidos.has(a.id));
       for (const a of nuevos) oidos.add(a.id);
       if (nuevos.length && !primera) escribe("\x07");
-      // Un aviso nuevo se pone delante, también con las pestañas.
-      if (nuevos.length) e.foco = "avisos";
+      if (nuevos.length && !primera) e.suena = Date.now() + desfase + SUENA_MS;
       primera = false;
       Object.assign(e, { datos: d, fallo: "", codigo: 0, visto: Date.now() });
     } catch (x) {
@@ -112,6 +112,20 @@ async function programa() {
     }
     e.repo = repoDeGit(await promisify(execFile)("git", ["remote", "get-url", "origin"], { windowsHide: true }).then((r) => r.stdout, () => ""));
     dibuja();
+  }
+
+  /** Lo de este ordenador, para enseñarlo: cuánto lleva cada herramienta, y lo que ha subido desde la lectura anterior. La primera no cuenta como nueva. */
+  function apunta(leidas) {
+    const ya = Date.now(), nuevas = leidasAntes ? subidas(leidasAntes, leidas) : [], mias = {};
+    for (const f of leidas) {
+      const x = (mias[f.herramienta] ??= { n: 0, hora: "", sube: e.mias[f.herramienta]?.sube ?? 0 });
+      if (f.tipo === "dia") x.n += f.entrada + f.salida + f.razonamiento;
+      else if (f.tramo > x.hora) x.hora = f.tramo;
+    }
+    for (const x of nuevas) mias[x.herramienta].sube = ya;
+    e.mias = mias;
+    e.recientes = [...nuevas.map((x) => ({ ...x, cuando: ya })), ...e.recientes].slice(0, RECIENTES_MAX);
+    leidasAntes = leidas;
   }
 
   /** Lee y envía lo que haya cambiado. Uno a la vez; si se apaga a medias, no sale nada más. */
@@ -128,18 +142,13 @@ async function programa() {
         const leidas = await contar(e.datos.consumo.abre_at).catch(() => {
           throw Object.assign(new Error("No se ha podido leer el consumo. Se reintenta solo."), { codigo: -1 });
         });
+        apunta(leidas);
         const filas = leidas.filter((f) => enviadas.get(claveDe(f)) !== JSON.stringify(f));
         for (let n = 0; n < filas.length; n += FILAS_POR_ENVIO) {
           if (!sigue()) return;
           const parte = filas.slice(n, n + FILAS_POR_ENVIO);
           await pedir("/consumo", { maquina: config.maquina, filas: parte });
           for (const f of parte) enviadas.set(claveDe(f), JSON.stringify(f));
-        }
-        e.propio = {};
-        for (const f of leidas) if (f.tipo === "dia") {
-          const x = (e.propio[f.herramienta] ??= { n: 0, cache: 0 });
-          x.n += f.entrada + f.salida + f.razonamiento;
-          x.cache += f.cache_leida + f.cache_escrita;
         }
         e.enviado = Date.now();
         di("");
@@ -227,7 +236,9 @@ async function programa() {
         titulo: "Ayuda",
         lineas: [
           ...teclas(e).map(([t, x]) => f(t, x)), "",
-          f("Tab o 1 a 5", "Ir a un panel"), f("↑ ↓", "Desplazarlo"), f("Intro", "Ampliarlo o reducirlo"), "",
+          f("Tab o 1 a 6", "Ir a un panel"), f("↑ ↓", "Desplazarlo"), f("Intro", "Ampliarlo o reducirlo"), "",
+          suave("El consumo de IA"),
+          "«Tú», «Estado» y «Última» salen de este", "ordenador. Se lee cada 2 minutos.", "",
           suave("Con el ratón"),
           "Pincha en un panel o en una tecla.", "La rueda desplaza lo que señales.", "Para copiar texto, selecciónalo con", "Mayús pulsada (en Mac, Opción o Fn).",
         ],
@@ -317,19 +328,19 @@ async function programa() {
       pronto();
     }
   }
-  const otroPanel = (n) => (e.foco = ORDEN[(ORDEN.indexOf(e.foco) + n + ORDEN.length) % ORDEN.length]);
+  const otroPanel = (n, l = visto.paneles) => (e.foco = l[(l.indexOf(visto.foco) + n + l.length) % l.length]);
   const desplaza = (id, n) => (e.scroll[id] = Math.max(0, (e.scroll[id] ?? 0) + n));
   function tecla(k) {
     if (k === "ctrl-c") process.exit(0);
     if (k === "ctrl-l") return (visto.columns = 0);
     if (e.dialogo) return cierra(pulsa(e.dialogo, k, visto.max));
     const mueve = { arriba: -1, abajo: 1, "pagina-arriba": -5, "pagina-abajo": 5, inicio: -1e6, fin: 1e6 }[k];
-    if (mueve) desplaza(e.foco, mueve);
+    if (mueve) desplaza(visto.foco, mueve);
     else if (k === "tab" || k === "derecha") otroPanel(1);
     else if (k === "tab-atras" || k === "izquierda") otroPanel(-1);
     else if (k === "intro") e.ampliado = !e.ampliado;
     else if (k === "esc") e.ampliado = false;
-    else if (ORDEN[k - 1]) e.foco = ORDEN[k - 1];
+    else if (/^[1-6]$/.test(k)) e.foco = [...ORDEN, "recientes"][k - 1];
     else accion(k.toLowerCase());
   }
   function raton({ raton: que, x, y }) {
@@ -371,8 +382,12 @@ async function programa() {
   ocupado = false;
   setInterval(dibuja, 1000);
   setInterval(actualizar, CADA_MS);
-  consumo();
-  setInterval(consumo, ENVIO_MS);
+  const leeYEnvia = () => {
+    e.proxima = Date.now() + ENVIO_MS;
+    consumo();
+  };
+  leeYEnvia();
+  setInterval(leeYEnvia, ENVIO_MS);
 }
 
 await programa();

@@ -8,10 +8,15 @@ const PALETA = {
   papel: ["255;252;240", 230], crema: ["243;240;223", 255], hueso: ["236;228;217", 254], linea: ["222;203;204", 188],
   tinta: ["44;20;37", 235], tintaSuave: ["88;68;78", 240], tintaFloja: ["112;95;100", 242],
   ciruela: ["126;58;107", 96], ciruelaHonda: ["101;47;86", 96], malva: ["196;157;181", 182], malvaHonda: ["158;103;140", 132], azul: ["157;178;193", 109], sombra: ["63;44;22", 236],
+  // Los mismos, apagados: los bordes de los paneles sin foco.
+  malvaTenue: ["135;102;123", 96], malvaHondaTenue: ["112;70;99", 59], azulTenue: ["112;115;131", 66], huesoTenue: ["159;145;145", 245], lineaTenue: ["151;130;137", 243],
+  // Los de cada herramienta de IA, como en la web.
+  claude: ["196;86;47", 166], codex: ["18;138;94", 29], gemini: ["59;127;196", 68],
 };
 const DE_256 = Object.fromEntries(Object.values(PALETA));
 const letra = (c) => `38;2;${PALETA[c][0]}`, fondo = (c) => `48;2;${PALETA[c][0]}`;
-export const [papel, hueso, linea, ciruela, malva, malvaHonda, azul] = ["papel", "hueso", "linea", "ciruela", "malva", "malvaHonda", "azul"].map((c) => estilo(letra(c)));
+export const color = Object.fromEntries(Object.keys(PALETA).map((c) => [c, estilo(letra(c))]));
+export const { papel, ciruela, malva } = color;
 /** `suave` es lo secundario: su color depende de dónde se pinte. `etiqueta`, lo elegido. */
 export const negrita = estilo(1), suave = estilo(2), etiqueta = estilo(`${letra("crema")};${fondo("ciruela")}`), urgente = estilo(`${letra("tinta")};${fondo("malva")}`);
 /** Los sitios donde se pinta: su texto, su fondo y su color secundario. */
@@ -104,16 +109,10 @@ export function lienzo(columnas, filas) {
     apaga: () => casilla.forEach((f) => f.forEach((c) => c.splice(1, 2, [], "atras"))),
     /** Lo que se pinte desde ahora va en ese sitio. */
     en: (s) => (sitio = s),
-    /** Un recuadro. Donde toca con otro, los filetes se unen en vez de pisarse. */
-    marco(x, y, w, h, filete) {
-      for (let n = 1; n < h - 1; n++) pon(x + 1, y + n, " ".repeat(w - 2));
-      for (let cy = y; cy < y + h; cy++)
-        for (let cx = x; cx < x + w; cx += cy === y || cy === y + h - 1 ? 1 : w - 1) {
-          // Hacia dónde sale el filete: arriba 1, abajo 2, izquierda 4, derecha 8.
-          const alto = cx === x || cx === x + w - 1, llano = cy === y || cy === y + h - 1, habia = casilla[cy]?.[cx];
-          const va = (alto && cy > y ? 1 : 0) | (alto && cy < y + h - 1 ? 2 : 0) | (llano && cx > x ? 4 : 0) | (llano && cx < x + w - 1 ? 8 : 0);
-          pon(cx, cy, filete(FILETES[va | (habia?.[2] === sitio ? Math.max(0, FILETES.indexOf(habia[0] || " ")) : 0)]));
-        }
+    marco(x, y, w, h, borde) {
+      pon(x, y, borde(`╭${"─".repeat(w - 2)}╮`));
+      for (let n = 1; n < h - 1; n++) pon(x, y + n, `${borde("│")}${" ".repeat(w - 2)}${borde("│")}`);
+      pon(x, y + h - 1, borde(`╰${"─".repeat(w - 2)}╯`));
     },
     /** Por dónde va lo que se desplaza, en el borde de la derecha. */
     barra(x, y, h, total, desde, como) {
@@ -125,9 +124,12 @@ export function lienzo(columnas, filas) {
   };
 }
 
-const FILETES = "   │ ┘┐┤ └┌├─┴┬┼";
-const BASICO = { "┌": "+", "┐": "+", "└": "+", "┘": "+", "├": "+", "┤": "+", "┬": "+", "┴": "+", "┼": "+", "─": "-", "│": "|", "┃": "#", "▌": "|", "█": "#", "▀": '"', "▄": "=", "▓": "#", "▒": "#", "░": ":", "·": "-", "…": ".", "’": "'", "↑": "^", "↓": "v", "•": "*", "←": "<", "→": ">" };
-const SEGURA = /^[\x20-\x7e\xa1-\xff─-╿▀-▟…’]$/;
+/** Lo que falta por llenar de una medida: con colores es la misma casilla, apagada; sin ellos, un punto. */
+export const RESTO = "▪";
+/** Sin buen Unicode: las letras de siempre. */
+const BASICO = { "╭": "+", "╮": "+", "╰": "+", "╯": "+", "─": "-", "│": "|", "┃": "#", "▌": "|", "█": "#", "▀": '"', "▄": "=", "▓": "#", "▒": "#", "░": ":", "■": "#", "·": ".", "…": ".", "’": "'", "↑": "^", "↓": "v", "•": "*", "←": "<", "→": ">", "✶": "*", "○": "o", "◊": "+", "□": "=", "●": "-" };
+const basica = (x) => (x > "\u2800" && x <= "\u28ff" ? "#" : x === "\u2800" ? " " : (BASICO[x] ?? x));
+const SEGURA = /^[\x20-\x7e\xa1-\xff─-╿▀-▟■\u2800-\u28ff…’]$/;
 function serie(fila, { color = true, millones = true, basico = false }) {
   let r = "", antes = "";
   fila.forEach(([signo, codigos, sitio], x) => {
@@ -140,7 +142,8 @@ function serie(fila, { color = true, millones = true, basico = false }) {
     if (!millones) st = st.replace(/([34]8);2;(\d+;\d+;\d+)/g, (_, k, rgb) => `${k};5;${DE_256[rgb]}`);
     if (st !== antes) r += `\x1b[0${st && `;${st}`}m`;
     antes = st;
-    r += basico ? (BASICO[signo] ?? signo) : signo;
+    if (signo === RESTO) signo = color && !basico ? "■" : "·";
+    r += basico ? basica(signo) : signo;
     // Cada terminal mide los emojis a su manera: después de uno se dice en qué columna se sigue, y los bordes no bailan.
     if (!SEGURA.test(signo)) r += `\x1b[${x + casillas(signo) + 1}G`;
   });
