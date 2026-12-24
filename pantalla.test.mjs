@@ -181,3 +181,14 @@ test("abierta y sin hora de cierre: ni cuenta atrás ni porcentaje", () => {
   const entrega = { estado: "abierta", abre_at: new Date().toISOString(), cierra_at: null };
   for (const [c, f] of [[80, 24], [140, 50]]) assert.doesNotMatch(letras(pintar({ ...e, datos: { ...datos, entrega } }, c, f, Date.now())).join("\n"), /queda el|\b0 %  Os/);
 });
+
+test("el contador se ve siempre: con hora de cierre, sin ella, con el proyecto entregado y al cerrar", () => {
+  const ahora = Date.parse("2027-02-20T12:00:00Z"), abre_at = "2027-02-20T10:00:00Z";
+  const ve = (entrega, entregado_at, c, f) => pintar({ ...e, datos: { ...datos, entrega: { abre_at, ...entrega }, equipo: { ...datos.equipo, proyecto: { version: 1, titulo: "Globo", entregado_at } } } }, c, f, ahora).lineas.map(stripVTControlCharacters).join("\n");
+  for (const entregado of [null, "2027-02-20T11:00:00Z"]) {
+    assert.match(ve({ estado: "abierta", cierra_at: "2027-02-20T15:00:00Z" }, entregado, 80, 24), /03:00:00/);
+    assert.match(ve({ estado: "abierta", cierra_at: null }, entregado, 80, 24), /Lleva abierta 02:00:00/);
+    assert.match(ve({ estado: "cerrada", cierra_at: "2027-02-20T11:30:00Z" }, entregado, 80, 24), /Cerrada 00:00:00/);
+  }
+  assert.match(ve({ estado: "abierta", cierra_at: null }, null, 80, 24).split("\n")[0], /\d\d:\d\d:\d\d/, "el reloj, con segundos");
+});

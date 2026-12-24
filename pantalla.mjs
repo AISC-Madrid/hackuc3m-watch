@@ -9,6 +9,8 @@ const REPOS_MAX = 3, ALTO_LOGO = 7, { dorado, crema, malva, azul, naranja, verde
 const compacta = new Intl.NumberFormat("es-ES", { notation: "compact", maximumSignificantDigits: 3 });
 const cifra = (n) => compacta.format(n).replace(/\s/g, " ");
 const hora = (d) => new Intl.DateTimeFormat("es-ES", { hour: "2-digit", minute: "2-digit" }).format(new Date(d));
+/** La de ahora mismo, con segundos. */
+const reloj24 = (d) => new Intl.DateTimeFormat("es-ES", { hour: "2-digit", minute: "2-digit", second: "2-digit" }).format(new Date(d));
 const dia = (d) => new Intl.DateTimeFormat("es-ES", { weekday: "long" }).format(new Date(d));
 const llena = (t, w) => `${t}${" ".repeat(Math.max(0, w - ancho(t)))}`;
 /** Una fila de ficha: el nombre a la izquierda y lo que vale al lado; si es muy estrecho, debajo. */
@@ -116,7 +118,10 @@ export function teclas(e) {
 /** La cuenta atrás de la entrega: lo que falta y para qué, o nada si no hay hora. */
 function plazo({ estado, abre_at, cierra_at }, ahora) {
   if (estado === "abierta" && cierra_at) return { que: "Se cierra en", queda: Date.parse(cierra_at) - ahora, prisa: Date.parse(cierra_at) - ahora < 3_600_000 };
+  // Sin hora de cierre no hay cuenta atrás: cuenta lo que lleva abierta.
+  if (estado === "abierta" && abre_at) return { que: "Lleva abierta", queda: ahora - Date.parse(abre_at), sube: true };
   if (estado === "antes" && abre_at) return { que: "Se abre en", queda: Date.parse(abre_at) - ahora };
+  if (estado === "cerrada") return { que: "Cerrada", queda: 0, sube: true };
 }
 
 /** Las herramientas de IA que tienen su símbolo y su color, siempre los mismos. Las demás comparten el malva. */
@@ -207,9 +212,9 @@ export const PANELES = {
   entrega: ["Entrega", "Entrega", "dorado", (e, w, ahora, { alto, esquina, solo, basico }) => {
     const { abre_at, cierra_at, estado } = e.datos.entrega, q = e.datos.equipo, p = plazo(e.datos.entrega, ahora), reloj = p && cuenta(p.queda), grande = p && !basico && enGrande(reloj);
     // Según se acerca, cambia de color.
-    const como = !p || estado !== "abierta" || p.queda > 6 * HORA ? crema : p.queda > HORA ? dorado : naranja;
+    const como = !p || p.sube || estado !== "abierta" || p.queda > 6 * HORA ? crema : p.queda > HORA ? dorado : naranja;
     const parte = estado === "abierta" && !!abre_at && !!cierra_at && Math.min(1, Math.max(0, p.queda / (Date.parse(cierra_at) - Date.parse(abre_at)))), queda = `${Math.round(100 * parte)} %`;
-    const tiempo = (w) => (parte === false ? "" : `${medida(1 - parte, 1, w - 11 - queda.length)}${suave(`  queda el ${queda}`)}`);
+    const tiempo = (w) => (parte === false ? (p?.sube ? suave(corta(estado === "cerrada" ? "Cerrada: ya no se puede cambiar nada." : "Lleva abierta. Aún no tiene hora de cierre.", w)) : "") : `${medida(1 - parte, 1, w - 11 - queda.length)}${suave(`  queda el ${queda}`)}`);
     const primera = p ? como(negrita(reloj)) : negrita({ antes: "Aún no está abierta", abierta: "Abierta", cerrada: "Cerrada" }[estado]), frase = queFalta(e, true);
     const suyo = q ? [negrita(q.proyecto?.titulo || (q.proyecto ? "Sin título" : "Sin proyecto todavía")), e.sinGuardar ? naranja("cambios sin guardar") : q.proyecto ? comoVa(q.proyecto) : ""] : ["", ""];
     const x = grande && grande[0].length + 3, puede = abierta(e) && teclas(e).filter(([k]) => k === "e" || k === "p").reverse().map(([k]) => [k, k === "e" ? "entregar" : "editar"]);
@@ -223,9 +228,12 @@ export const PANELES = {
     if (esquina) return [primera, ...suyo, "", queFalta(e)];
     if (w < 60) return [p ? `${suave(p.que)} ${primera}` : primera, ...(ancho(frase) > w ? envuelve(stripVTControlCharacters(frase), w) : [frase]), ...(solo && q ? [...seguidos(suyo.filter(Boolean), w, suave(" · ")), ...listaDePasos(q, w)] : [])];
     const m = parte === false ? 0 : Math.min(30, w - ancho(primera) - ancho(frase) - queda.length - 5);
-    return [`${primera}  ${m > 5 ? `${medida(1 - parte, 1, m)} ${suave(queda)}  ` : ""}${frase}`];
+    return [`${p?.sube ? `${suave(p.que)} ` : ""}${primera}  ${m > 5 ? `${medida(1 - parte, 1, m)} ${suave(queda)}  ` : ""}${frase}`];
   }, (e, ahora) => {
-    const f = e.datos.entrega, cuando = f.estado === "abierta" ? f.cierra_at : f.estado === "antes" && f.abre_at;
+    const f = e.datos.entrega;
+    if (f.estado === "cerrada" && f.cierra_at) return [`${suave("cerrada desde las ")}${negrita(hora(f.cierra_at))}`];
+    if (f.estado === "abierta" && !f.cierra_at) return [suave("sin hora de cierre")];
+    const cuando = f.estado === "abierta" ? f.cierra_at : f.estado === "antes" && f.abre_at;
     return [cuando && `${suave(`se ${f.estado === "abierta" ? "cierra" : "abre"} ${cuandoEs(cuando, ahora).replace(hora(cuando), "")}`)}${negrita(hora(cuando))}`];
   }],
   equipo: ["Equipo", "Equipo", "azul", ({ datos: { equipo: q } }, w) => {
@@ -391,7 +399,7 @@ export function pintar(e, c, f, ahora, modo) {
   // Arriba, el rótulo, y a su lado la entrega si cabe. Debajo, qué es esto, la hora y cuánto lleva abierto.
   const conLogo = c > ANCHO_LOGO + 1 && f >= 32 && modo?.color !== false && !modo?.basico, esquina = conLogo && c - ANCHO_LOGO - 2 >= 56;
   const mal = e.codigo === 401 ? "la clave no vale" : e.fallo ? "sin conexión" : d ? "" : e.config.clave ? "conectando…" : "sin clave", min = Math.floor(((e.reloj ?? 0) - (e.abierto ?? 0)) / 60_000);
-  const lleva = min < 1 ? "recién abierto" : `abierto ${min < 60 ? `${min} min` : `${Math.floor(min / 60)} h${min % 60 ? ` ${min % 60} min` : ""}`}`, son = negrita(hora(ahora));
+  const lleva = min < 1 ? "recién abierto" : `abierto ${min < 60 ? `${min} min` : `${Math.floor(min / 60)} h${min % 60 ? ` ${min % 60} min` : ""}`}`, son = negrita(reloj24(ahora));
   const derecha = pistas([...(mal ? [naranja(`○ ${mal}`), son] : c >= 96 ? [`${verde("●")} ${suave("en directo")}`, son] : [`${verde("●")} ${son}`]), c >= 60 && suave(lleva)]).t;
   if (conLogo) logo(e.tinta).forEach((x, n) => l.pon(1, n, x));
   l.pon(1, conLogo ? ALTO_LOGO : 0, lados(conLogo ? pistas([negrita("HackUC3M Watch"), suave("la web interna en tu terminal")]).t : clave("HACK UC3M ’27"), derecha, c - 2));
