@@ -20,16 +20,26 @@ La primera vez pide tu clave, que se crea en esa misma página. `--allow-git=roo
 | `e` | Entrega |
 | `c` | Apaga o enciende el consumo de IA |
 | `k` | Pone otra clave, si la tuya ya no vale |
+| `?` | Enseña la ayuda |
 | `q` | Sale |
 
-Solo salen las que sirven en cada momento.
+Abajo solo salen las que sirven en cada momento; si pulsas `t`, `r`, `p` o `e` cuando no se puede, te dice por qué. `c` se ve en la ayuda, y abajo cuando el consumo está apagado.
+
+**Moverse:** `Tab` o los números del 1 al 6 cambian de panel, las flechas lo desplazan e `Intro` lo amplía. En una ventana pequeña se ve un panel, y los demás quedan en pestañas. Las preguntas salen dentro del programa: `Tab` pasa de un sitio a otro, `Intro` elige, y `Esc` o `q` cierran sin hacer nada (`q` no, mientras escribes).
+
+**Con el ratón:** pincha en los paneles, las pestañas, las teclas (también las de los bordes), las listas y los botones, y usa la rueda para desplazar. Una pregunta se cierra en su [×] o pinchando fuera. Mientras está abierto, para copiar texto hay que seleccionarlo con `Mayús` pulsada (en Mac, `Opción` o `Fn`, según el terminal).
+
+**Símbolos:** cada herramienta de IA tiene el suyo: `◆` Claude Code, `■` Codex CLI, `◇` Gemini CLI, `□` OpenCode y `●` las demás. En la actividad, `●` es un commit, `○` una PR abierta, `▲` una fusionada y `▼` una cerrada; lo de tu equipo lleva una marca a la izquierda.
+
+**Colores:** con la variable `NO_COLOR`, sale sin colores. En un terminal de 256 colores, usa los más parecidos; si no tiene Unicode, dibuja los paneles con letras normales.
 
 ## El consumo de IA viene encendido
 
 - **Qué se envía:** cuántos tokens y peticiones, por día con cada herramienta y modelo, y por hora con cada herramienta. Y un número al azar de tu ordenador, por si usas dos. El primer día cuenta entero, también lo de antes de empezar el evento.
 - **Qué no se envía:** lo que escribes, las respuestas, tu código ni nombres de archivos o carpetas.
 - **Quién lo ve:** tu equipo, con tu nombre, y la organización. En las pantallas del evento, solo la suma de todo el mundo.
-- **Cuándo:** la primera vez, el programa enseña esto mismo durante 20 segundos antes de enviar nada. Después, cada 2 minutos y solo mientras está abierto.
+- **Cuándo:** nada más abrir el programa y cada 2 minutos, solo mientras está abierto. En tu ordenador se mira cada 30 segundos, para que lo veas antes. En pantalla siempre pone que solo se envían cifras, y todo esto está en la ayuda, con `?`. Antes de que la organización abra el consumo, se lee para enseñártelo a ti, pero no se envía.
+- **Lo que solo ves tú:** «Tú», «Estado», «Última» y «Lo último que has gastado» salen de los registros de este ordenador.
 - **Apagarlo:** con la tecla `c`, y se queda apagado al volver a abrirlo. Para que ya arranque apagado, pon antes la variable `HACKUC3M_CONSUMO=0`. Lo demás sigue funcionando.
 - **Borrar lo enviado:** en «Terminal», en la web, con «Borrar mis datos».
 
@@ -45,7 +55,7 @@ Todo va a `/terminal`, con `Authorization: Bearer <clave>`. Los `POST` llevan JS
 
 | Ruta | Envía | Recibe |
 |---|---|---|
-| `GET /terminal` | | `ahora`, `persona`, `avisos`, `entrega`, `equipo`, `consumo` |
+| `GET /terminal` | | `ahora`, `persona`, `avisos`, `entrega`, `equipo`, `consumo` (con `herramientas` y `horas` del equipo), `actividad` de todos los equipos |
 | `POST /terminal/consumo` | `maquina`, `filas` (500 como máximo) | `guardadas`, `descartadas` |
 | `POST /terminal/track` | `track`: su `id` | `aviso` |
 | `POST /terminal/repositorios` | `repositorio` | `repositorios`, `comprobado` |
@@ -63,6 +73,7 @@ Un error es `{ "error": "texto para enseñar" }`.
 ## Sin probar todavía
 
 - El programa entero en Windows y Mac. Las pruebas automáticas solo comprueban ahí que arranca tokscale y que las cifras salen bien.
+- El ratón en Windows y en el terminal que trae Mac.
 - Herramientas distintas de Claude Code.
 
 ## Cambiarlo
@@ -73,4 +84,4 @@ npm test
 node hackuc3m-watch.mjs http://localhost:3000
 ```
 
-`hackuc3m-watch.mjs` es el programa, `consumo.mjs` lee y prepara las cifras, `pantalla.mjs` pinta y `rotulo.mjs` es el logo.
+`hackuc3m-watch.mjs` es el programa, `consumo.mjs` lee y prepara las cifras, `pantalla.mjs` pinta los paneles, `dialogo.mjs` las preguntas, `terminal.mjs` tiene los colores, las casillas, el teclado y el ratón, y `rotulo.mjs` es el logo. No usa ninguna librería para pintar.

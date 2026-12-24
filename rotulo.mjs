@@ -1,7 +1,7 @@
 // El rótulo. R es la letra, S su sombra y T otra tramada detrás
 
 export const estilo = (codigo) => (t) => `\x1b[${codigo}m${t}\x1b[0m`;
-export const malva = estilo("38;5;182");
+const malva = estilo("38;5;182");
 
 const LOGO = `RRRR.RRRR.....R.......RRRR.R.RRRR.RRR...RRRR.RRR...RRRR.R..RRRRR..RRR.....RRRR
 .RRSSTRRSST...RRT....RRSSSRRSTRRSSTRSST..RRSSTRSSTRRSSSRRSR.SSRRST.RRST...RRRSS

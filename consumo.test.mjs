@@ -9,7 +9,7 @@ const casa = mkdtempSync(join(tmpdir(), "watch-"));
 for (const k of Object.keys(process.env)) if (/^(XDG_|CLAUDE_|CODEX_|APPDATA$|LOCALAPPDATA$)/i.test(k)) delete process.env[k];
 Object.assign(process.env, { HOME: casa, USERPROFILE: casa });
 after(() => rmSync(casa, { recursive: true, force: true, maxRetries: 5 }));
-const { contar, filasDe } = await import("./consumo.mjs");
+const { contar, filasDe, subidas } = await import("./consumo.mjs");
 
 const HORA = 3_600_000, ahora = Date.now(), utc = (ms) => new Date(ms).toISOString();
 const local = (ms) => utc(ms - new Date(ms).getTimezoneOffset() * 60_000);
@@ -49,4 +49,9 @@ test("tokscale arranca en este sistema y cuenta unos registros inventados de Cla
   }
   assert.deepEqual([...new Set(filas.map((f) => f.herramienta))], ["claude"]);
   assert.ok(!JSON.stringify(filas).includes("SECRETO"));
+});
+''
+test("lo que sube entre dos lecturas, por herramienta y modelo", () => {
+  const f = (modelo, entrada, tipo = "dia") => ({ tipo, tramo: "2026-12-24", herramienta: "claude", modelo, entrada, salida: 0, razonamiento: 0, cache_leida: 0, cache_escrita: 0, peticiones: 1 });
+  assert.deepEqual(subidas([f("a", 10), f("b", 5)], [f("a", 30), f("b", 5), f("c", 2), f(undefined, 99, "hora")]).map((x) => [x.modelo, x.entrada]), [["a", 20], ["c", 2]]);
 });
