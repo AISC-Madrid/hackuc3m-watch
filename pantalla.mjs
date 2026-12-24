@@ -277,7 +277,7 @@ export const PANELES = {
       if (ps.length && cabe(ps.length + aire)) l.push(...(aire ? [""] : []), ...(solo ? [negrita("Quién gasta")] : []), ...tablaDePersonas(ps, w));
       if (horas.length && cabe(5)) {
         if (cabe(6)) l.push("");
-        l.push(...grafica(horas, w, Math.min(12, Math.max(h === undefined && alto >= 36 ? 5 : 3, (h ?? 0) - l.length - 2 - rec)), ahora));
+        l.push(...grafica(horas, w, Math.min(16, Math.max(h === undefined && alto >= 36 ? 5 : 3, (h ?? 0) - l.length - 2 - rec)), ahora));
       }
     }
     if (solo && e.recientes?.length) l.push("", negrita(RECIENTES), ...tablaDeRecientes(e.recientes, w, reloj));
@@ -287,7 +287,7 @@ export const PANELES = {
     return [estado === "abierta" && abre_at && suave(`desde ${cuandoEs(abre_at, ahora).replace("a las", "las")}`), estado === "cerrada" ? suave("cerrado") : !encendido(e.config) ? naranja("○ apagado") : e.gira ? `${giro(e.reloj)} ${suave("leyendo")}` : `${verde("●")} ${suave("midiendo")}`];
   }],
   avisos: ["Avisos", "Avisos", "dorado", ({ datos: d }, w, ahora) => {
-    if (!d.avisos.length) return envuelve("Nada nuevo. Cuando la organización mande un aviso, saldrá aquí y sonará un pitido.", w).map(suave);
+    if (!d.avisos.length) return envuelve("Nada nuevo. Si llega un aviso, sonará un pitido.", w).map(suave);
     return d.avisos.flatMap((a, n) => {
       const nuevo = ahora - Date.parse(a.creado_at) < NUEVO_MS, ls = envuelve(a.texto, w - 7).map((t, k) => `${k ? " ".repeat(7) : `${clave(hora(a.creado_at))}  `}${nuevo ? negrita(t) : t}`), marca = `  ${sobre("dorado")(" nuevo ")}`;
       if (nuevo) ancho(ls.at(-1)) + 9 <= w ? (ls[ls.length - 1] += marca) : ls.push(`     ${marca}`);
@@ -318,8 +318,8 @@ export const PANELES = {
   }, ({ datos: d }) => [suave("lo nuevo arriba"), suave(d.actividad ? "todos los equipos" : "vuestro equipo")]],
   recientes: [RECIENTES, "", "naranja", (e, w) => {
     const apagado = !encendido(e.config) || e.datos.consumo.estado === "cerrada";
-    return e.recientes?.length ? tablaDeRecientes(e.recientes, w, e.reloj) : envuelve(apagado ? "Ahora no se está mirando lo que gastas." : "Aquí sale lo que vayas gastando con esto abierto. Se mira cada 2 minutos.", w).map(suave);
-  }, () => [suave("cada 2 min"), suave("en este ordenador")]],
+    return e.recientes?.length ? tablaDeRecientes(e.recientes, w, e.reloj) : envuelve(apagado ? "Ahora no se está mirando lo que gastas." : "Aún nada. Aquí sale lo que vayas gastando.", w).map(suave);
+  }, () => [suave("cada 30 s"), suave("en este ordenador")]],
 };
 /** Los de las pestañas. «Lo último que has gastado» solo tiene panel si hay sitio; si no, sale al ampliar el consumo. */
 export const ORDEN = ["entrega", "equipo", "consumo", "avisos", "actividad"];
@@ -335,12 +335,11 @@ function reparte(alto, quiere, minimo, crece) {
   const h = quiere.map((q, k) => Math.min(q, minimo[k]));
   let queda = alto - suma(h, (x) => x);
   while (queda > 0 && h.some((a, k) => a < quiere[k])) for (const k of h.keys()) if (queda > 0 && h[k] < quiere[k]) h[k]++, queda--;
-  h[crece] += queda;
+  if (crece >= 0) h[crece] += queda;
   return h;
 }
-/** Dónde va cada panel en `c` × `alto`. Ancho: la entrega arriba y la actividad abajo, enteras; en medio, equipo y consumo a la izquierda, y avisos y lo
- * último a la derecha. Estrecho: uno debajo de otro, y se caen lo último, la gráfica y el equipo. Nulo si ni así: se ve uno, y los demás en pestañas.
- * `natural(id, ancho)`: las líneas que tiene. Sin `conEntrega`, es que ya está al lado del rótulo. */
+/** Dónde va cada panel en `c` × `alto`, según lo que tenga dentro. Ancho: el reparto que menos hueco deje. Estrecho: uno debajo de otro, y se caen lo último, la gráfica y el equipo. Nulo si ni así: se ve uno, y los demás en pestañas.
+ * `natural(id, ancho, alto)`: las líneas que tiene, y con `alto`, hasta dónde crece. Sin `conEntrega`, es que ya está al lado del rótulo. */
 export function colocar(c, alto, natural, conEntrega = true) {
   const quiere = (id, w) => natural(id, w - 4) + 2;
   if (c < 96 || alto < 20) {
@@ -353,16 +352,50 @@ export function colocar(c, alto, natural, conEntrega = true) {
     }
     return null;
   }
-  const izq = Math.round(c * 0.55), der = c - izq, suyo = quiere("equipo", izq), conEquipo = alto >= suyo + 19, eh = conEquipo ? suyo : 0;
-  // La gráfica va antes que ver más actividad.
-  const todoIA = eh + quiere("consumo", izq), [arriba, medio, abajo] = reparte(alto, [conEntrega ? quiere("entrega", c) : 0, todoIA, quiere("actividad", c)], [conEntrega ? 5 : 0, alto >= todoIA + 10 ? todoIA : eh + 9, 5], 1);
-  // Lo último se queda con lo que no necesiten los avisos.
-  const avisos = Math.min(quiere("avisos", der), Math.max(6, medio - 9)), ah = medio - avisos >= 5 ? avisos : medio;
-  return [
-    ...(arriba ? [{ id: "entrega", x: 0, y: 0, w: c, h: arriba }] : []), ...(conEquipo ? [{ id: "equipo", x: 0, y: arriba, w: izq, h: eh }] : []), { id: "consumo", x: 0, y: arriba + eh, w: izq, h: medio - eh },
-    { id: "avisos", x: izq, y: arriba, w: der, h: ah }, ...(ah < medio ? [{ id: "recientes", x: izq, y: arriba + ah, w: der, h: medio - ah }] : []), { id: "actividad", x: 0, y: arriba + medio, w: c, h: abajo },
-  ];
+  const util = (id, w) => (id === "consumo" ? natural(id, w - 4, 99) + 2 : quiere(id, w)), pide = (id, w) => Math.min(quiere(id, w), DE_SOBRA[id] ?? Infinity);
+  const izq = Math.round(c * 0.55), suma2 = (col, w, f) => suma(col, (p) => f(p, w)), par = (f) => (p, w) => (typeof p === "string" ? f(p, w) : Math.max(suma2(p[0], izq, f), suma2(p[1], c - izq, f)));
+  const vacia = (id, w) => id !== "entrega" && util(id, w) <= 4;
+  /** Una columna de paneles, y de parejas de columnas. Si algo no llega a su mínimo, nulo. */
+  const apila = (col, x, y, w, h, minimo, dentro = false) => {
+    const min = col.map((p) => par(minimo)(p, w));
+    if (suma(min, (n) => n) > h) return null;
+    const quieren = col.map((p) => par(pide)(p, w)), lleno = (p) => (typeof p === "string" ? !vacia(p, w) : p.flat().some(lleno)), conIA = col.findIndex((p) => lleno(p) && p.toString().includes("consumo"));
+    // Lo que sobra es para el consumo, que tiene la gráfica, o para el último con algo dentro. Las vacías y el equipo no crecen, salvo para cuadrar una fila.
+    const sobra = h - suma(quieren, (n) => n), hs = reparte(h, quieren, min, conIA >= 0 ? conIA : sobra <= 2 ? col.length - 1 : col.findLastIndex((p) => lleno(p) && (dentro || !p.toString().includes("equipo") || p.flat().some((q) => q !== "equipo" && lleno(q)))));
+    const cajas = col.map((p, k) => {
+      const yy = y + suma(hs.slice(0, k), (n) => n);
+      if (typeof p === "string") return [{ id: p, x, y: yy, w, h: hs[k] }];
+      const [a, b] = [apila(p[0], x, yy, izq, hs[k], minimo, true), apila(p[1], x + izq, yy, c - izq, hs[k], minimo, true)];
+      return a && b && [...a, ...b];
+    });
+    return cajas.every(Boolean) ? cajas.flat() : null;
+  };
+  // Las casillas sin nada, que en una caja vacía cuentan el triple, y las que faltan por ver.
+  const mal = (cajas) => suma(cajas, (b) => b.w * (Math.max(0, b.h - util(b.id, b.w)) * (vacia(b.id, b.w) ? 3 : 1) + Math.max(0, pide(b.id, b.w) - b.h))) + c * alto - suma(cajas, (b) => b.w * b.h);
+  const sinEquipo = (col) => col.filter((p) => p !== "equipo").map((p) => (typeof p === "string" ? p : p.map(sinEquipo)));
+  for (const quita of [(col) => col, sinEquipo])
+    // La gráfica va antes que ver más de lo demás.
+    for (const ia of [quiere, () => MINIMO.consumo]) {
+      const minimo = (id, w) => (id === "consumo" ? ia(id, w) : Math.min(quiere(id, w), MINIMO[id] ?? Infinity));
+      const todas = REPARTOS.map((r) => apila([...(conEntrega ? ["entrega"] : []), ...quita(r)], 0, 0, c, alto, minimo)).filter(Boolean);
+      // Por poca diferencia no se cambia: vale el que va antes.
+      if (todas.length) return todas.find((r) => mal(r) <= Math.min(...todas.map(mal)) + c * alto * 0.05);
+    }
+  return null;
 }
+/** Las maneras de repartir una ventana ancha. Una pareja son dos columnas, una al lado de otra. Con todo lleno gana la primera; con cajas vacías, la que
+ * las junte y deje el sitio a las que tienen algo. */
+const REPARTOS = [
+  [[["equipo", "consumo"], ["avisos", "recientes"]], "actividad"],
+  [[["equipo", "consumo"], ["avisos", "recientes", "actividad"]]],
+  [[["equipo"], ["avisos"]], "consumo", [["actividad"], ["recientes"]]],
+  [[["equipo"], ["avisos", "recientes"]], "consumo", "actividad"],
+  [[["equipo"], ["avisos"]], "consumo", "recientes", "actividad"],
+  [[["equipo", "actividad"], ["avisos", "recientes"]], "consumo"],
+  [[["equipo"], ["avisos", "recientes", "actividad"]], "consumo"],
+];
+/** Lo menos que ocupa cada panel, si tiene más, y lo que le basta aunque tenga más: el resto se ve al desplazarlo o al ampliarlo. */
+const MINIMO = { entrega: 5, consumo: 9, avisos: 4, recientes: 5, actividad: 5 }, DE_SOBRA = { recientes: 18, actividad: 16 };
 
 /** La barra de abajo, en las filas que hagan falta. Si cabe en una, a la izquierda va cuándo se envió y cuándo se vuelve a leer. */
 function barraDeTeclas(e, c) {
@@ -386,7 +419,13 @@ function barraDeTeclas(e, c) {
  * Devuelve las líneas, y para el programa: `zonas` donde se puede pinchar, `scroll` ya dentro de sus límites, los `paneles` que se
  * ven, el que tiene el `foco` y el `cursor` si se está escribiendo.
  */
-export function pintar(e, c, f, ahora, modo) {
+export function pintar(e, columnas, filas, ahora, modo) {
+  // Un poco de aire alrededor, si la ventana lo permite.
+  const lados = columnas >= 144 ? 2 : columnas >= 70 ? 1 : 0, encima = filas >= 38 ? 1 : 0, p = pintaDentro(e, columnas - 2 * lados, filas - encima, ahora, modo);
+  const mueve = (z) => z && { ...z, x: z.x + lados, y: z.y + encima };
+  return { ...p, lineas: p.lienzo.lineas(modo, lados, encima), zonas: p.zonas.map(mueve), cursor: mueve(p.cursor) };
+}
+function pintaDentro(e, c, f, ahora, modo) {
   const l = lienzo(c, f), d = e.datos, { ampliado = false } = e, zonas = [], scroll = { ...e.scroll };
   const barra = barraDeTeclas(e, c), pie = e.nota ? envuelve(e.nota, c - 2).slice(0, 4).map((x) => clave(x)) : [], alto = () => f - pie.length - barra.length;
   let paneles = ORDEN, foco = e.foco;
@@ -416,7 +455,7 @@ export function pintar(e, c, f, ahora, modo) {
 
   if (d) {
     const lineas = (id, w, mas) => PANELES[id][3](e, w, ahora, { alto: alto() - y, basico: modo?.basico, ...mas });
-    const todos = colocar(c, alto() - y, (id, w) => lineas(id, w).length, !esquina), cajas = ampliado ? null : todos;
+    const todos = colocar(c, alto() - y, (id, w, h) => lineas(id, w, { h }).length, !esquina), cajas = ampliado ? null : todos;
     if (cajas) paneles = NUMERO.filter((id) => (esquina && id === "entrega") || cajas.some((b) => b.id === id));
     if (!paneles.includes(foco)) foco = cajas ? "actividad" : foco ? "consumo" : "entrega";
     if (!cajas && (foco !== "consumo" || alto() - y < 4)) alPie();
@@ -481,5 +520,5 @@ export function pintar(e, c, f, ahora, modo) {
     zonas.push(...hecho.zonas);
     scroll.dialogo = hecho.scroll;
   }
-  return { lineas: l.lineas(modo), zonas, scroll, paneles, foco, cursor: hecho?.cursor ?? null, max: hecho?.max ?? 80 };
+  return { lienzo: l, zonas, scroll, paneles, foco, cursor: hecho?.cursor ?? null, max: hecho?.max ?? 80 };
 }

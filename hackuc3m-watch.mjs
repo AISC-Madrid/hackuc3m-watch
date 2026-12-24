@@ -13,7 +13,7 @@ import { claveDeSuceso, encendido, ORDEN, pintar, porQueNo, QUE_SE_ENVIA, repoDe
 import { lector, limpio, limpioParrafos, negrita, suave } from "./terminal.mjs";
 
 const CONFIG = join(CARPETA, "config.json");
-const CADA_MS = 60_000, ENVIO_MS = 120_000, SUENA_MS = 60_000, RECIENTES_MAX = 30, FILAS_POR_ENVIO = 400;
+const CADA_MS = 60_000, LEE_MS = 30_000, ENVIO_MS = 120_000, SUENA_MS = 60_000, RECIENTES_MAX = 30, FILAS_POR_ENVIO = 400;
 const espera = (ms) => new Promise((r) => setTimeout(r, ms));
 
 async function programa() {
@@ -43,7 +43,7 @@ async function programa() {
   config.maquina ??= randomUUID();
   guardar();
 
-  const e = { config, datos: null, fallo: "", codigo: 0, visto: 0, repo: "", nota: "", contando: "", enviado: 0, leido: 0, foco: "", ampliado: false, scroll: {}, dialogo: null, abierto: Date.now(), cada: ENVIO_MS, mias: {}, recientes: [], frescos: new Map() };
+  const e = { config, datos: null, fallo: "", codigo: 0, visto: 0, repo: "", nota: "", contando: "", enviado: 0, leido: 0, foco: "", ampliado: false, scroll: {}, dialogo: null, abierto: Date.now(), cada: LEE_MS, mias: {}, recientes: [], frescos: new Map() };
   const oidos = new Set(), enviadas = new Map();
   let desfase = 0, primera = true, borrador = {}, turno = null, cambio = 0, leidasAntes = null, visto = { zonas: [], paneles: ORDEN, max: 80 }, pintadas = [], luego = null;
   const { env, stdin, stdout } = process, idioma = env.LC_ALL || env.LC_CTYPE || env.LANG || "";
@@ -149,7 +149,8 @@ async function programa() {
         });
         if (!sigue()) return;
         apunta(leidas);
-        if (estado() !== "abierta") return di("");
+        // Leer es rápido y se ve al momento; enviar, más de tarde en tarde.
+        if (estado() !== "abierta" || Date.now() - e.enviado < ENVIO_MS - LEE_MS / 2) return di("");
         di("", "enviando");
         const filas = leidas.filter((f) => enviadas.get(claveDe(f)) !== JSON.stringify(f));
         for (let n = 0; n < filas.length; n += FILAS_POR_ENVIO) {
@@ -385,7 +386,7 @@ async function programa() {
   stdout.on("resize", dibuja);
   // El rótulo se entinta mientras llegan los datos.
   const leeYEnvia = () => {
-    e.proxima = Date.now() + ENVIO_MS;
+    e.proxima = Date.now() + LEE_MS;
     consumo();
   };
   // Lo primero, los datos; con ellos, sin esperar a nada más, se lee y se envía.
@@ -405,7 +406,7 @@ async function programa() {
   ocupado = false;
   setInterval(dibuja, 1000);
   setInterval(actualizar, CADA_MS);
-  setInterval(leeYEnvia, ENVIO_MS);
+  setInterval(leeYEnvia, LEE_MS);
 }
 
 await programa();

@@ -126,7 +126,11 @@ export function lienzo(columnas, filas) {
       const t = Math.max(1, Math.round((h * h) / total)), s = Math.round((desde / (total - h)) * (h - t));
       for (let n = 0; n < t; n++) pon(x, y + s + n, como("┃"));
     },
-    lineas: (modo = {}) => casilla.map((f) => serie(f, modo)),
+    /** `lados` y `arriba`: el margen, que no cuenta en `columnas` ni en `filas`. */
+    lineas: (modo = {}, lados = 0, arriba = 0) => {
+      const aire = (n) => Array.from({ length: n }, () => [" ", [], "pantalla"]);
+      return [...Array.from({ length: arriba }, () => aire(columnas + 2 * lados)), ...casilla.map((f) => [...aire(lados), ...f, ...aire(lados)])].map((f) => serie(f, modo));
+    },
   };
 }
 

@@ -38,7 +38,7 @@ Abajo solo salen las que sirven en cada momento; si pulsas `t`, `r`, `p` o `e` c
 - **Qué se envía:** cuántos tokens y peticiones, por día con cada herramienta y modelo, y por hora con cada herramienta. Y un número al azar de tu ordenador, por si usas dos. El primer día cuenta entero, también lo de antes de empezar el evento.
 - **Qué no se envía:** lo que escribes, las respuestas, tu código ni nombres de archivos o carpetas.
 - **Quién lo ve:** tu equipo, con tu nombre, y la organización. En las pantallas del evento, solo la suma de todo el mundo.
-- **Cuándo:** nada más abrir el programa y cada 2 minutos, solo mientras está abierto. En pantalla siempre pone que solo se envían cifras, y todo esto está en la ayuda, con `?`. Antes de que la organización abra el consumo, se lee para enseñártelo a ti, pero no se envía.
+- **Cuándo:** nada más abrir el programa y cada 2 minutos, solo mientras está abierto. En tu ordenador se mira cada 30 segundos, para que lo veas antes. En pantalla siempre pone que solo se envían cifras, y todo esto está en la ayuda, con `?`. Antes de que la organización abra el consumo, se lee para enseñártelo a ti, pero no se envía.
 - **Lo que solo ves tú:** «Tú», «Estado», «Última» y «Lo último que has gastado» salen de los registros de este ordenador.
 - **Apagarlo:** con la tecla `c`, y se queda apagado al volver a abrirlo. Para que ya arranque apagado, pon antes la variable `HACKUC3M_CONSUMO=0`. Lo demás sigue funcionando.
 - **Borrar lo enviado:** en «Terminal», en la web, con «Borrar mis datos».

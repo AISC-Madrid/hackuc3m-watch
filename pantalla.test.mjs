@@ -65,7 +65,9 @@ test("los paneles llenan el hueco sin pisarse; si no caben, en pestañas", () =>
     for (const n of [1, 5, 8, 30]) {
       const cajas = colocar(c, alto, () => n) ?? [], casillas = new Set();
       for (const b of cajas) for (let y = b.y; y < b.y + b.h; y++) for (let x = b.x; x < b.x + b.w; x++) casillas.add(`${x},${y}`);
-      if (cajas.length) assert.deepEqual([casillas.size, cajas.reduce((s, b) => s + b.w * b.h, 0)], [c * alto, c * alto], `${n} líneas en ${c}×${alto}`);
+      // Con algo dentro, se llena todo; vacías, no crecen para tapar el hueco.
+      if (n < 5 && cajas.length) assert.ok(casillas.size === cajas.reduce((s, b) => s + b.w * b.h, 0) && cajas.every((b) => b.x + b.w <= c && b.y + b.h <= alto));
+      else if (cajas.length) assert.deepEqual([casillas.size, cajas.reduce((s, b) => s + b.w * b.h, 0)], [c * alto, c * alto], `${n} líneas en ${c}×${alto}`);
     }
 });
 
@@ -128,10 +130,10 @@ test("la actividad: la de todos los equipos, o la del tuyo si la web no manda m�
   const ve = (suya, actividad) => letras(pintar({ ...e, foco: "actividad", ampliado: true, datos: { ...datos, actividad, equipo: { ...datos.equipo, actividad: suya } } }, 80, 24, ahora)).join("\n");
   const todos = ve({ ultimos: [pr], sin_leer: false }, [{ ...pr, equipo: "Prueba" }, { ...commit, equipo: "Otro" }]);
   assert.match(todos, /todos los equipos/);
-  assert.match(todos, /▌▲ Prueba · PR fusionada · imprenta · ana · hace 3 min +│\n│ ▌  #4 Tinta .*…/);
-  assert.match(todos, /│ +● Otro · commit · globo · leo · hace 2 h +│\n│ +Papel/);
+  assert.match(todos, /▌▲ Prueba · PR fusionada · imprenta · ana · hace 3 min +│ *\n *│ ▌  #4 Tinta .*…/);
+  assert.match(todos, /│ +● Otro · commit · globo · leo · hace 2 h +│ *\n *│ +Papel/);
   assert.match(ve({ ultimos: [commit], sin_leer: false }), /vuestro equipo[^]*Prueba · commit[^]*Papel/);
-  assert.match(ve({ ultimos: [], sin_leer: true }, []), /comprueba que es público/);
+  assert.match(ve({ ultimos: [], sin_leer: true }, []), /comprueba que es[^]*público/);
   assert.match(ve({ ultimos: [], sin_leer: false }), /Aún no hay commits ni PR/);
   assert.equal(haceCuanto(-5000), "ahora");
 });
@@ -148,9 +150,9 @@ test("el consumo: por herramienta, por persona y por horas, con lo de este orden
 
 test("la entrega: al lado del rótulo si cabe, con lo que falta, y sus teclas se pueden pinchar", () => {
   const ve = (c, f, mas) => pintar({ ...e, ...mas }, c, f, Date.now(), { color: true, millones: true }), caja = (p) => p.zonas.find((z) => z.t === "panel" && z.v === "entrega");
-  assert.deepEqual([caja(ve(140, 50)).x, caja(ve(140, 50)).y], [81, 0]);
-  for (const [c, f] of [[136, 50], [140, 31]]) assert.equal(caja(ve(c, f)).x, 0);
-  assert.equal(caja(ve(140, 50, { foco: "consumo", ampliado: true })).y, 0);
+  assert.deepEqual([caja(ve(140, 50)).x, caja(ve(140, 50)).y], [82, 1]);
+  for (const [c, f] of [[136, 50], [140, 31]]) assert.equal(caja(ve(c, f)).x, 1);
+  assert.equal(caja(ve(140, 50, { foco: "consumo", ampliado: true })).y, 1);
   const p = ve(140, 50), dentro = p.zonas.filter((z) => z.t === "tecla" && z.id === "entrega");
   assert.deepEqual(dentro.map((z) => z.v), ["e", "p"]);
   for (const z of dentro) assert.equal(letras(p)[z.y][z.x], z.v);
@@ -191,4 +193,22 @@ test("el contador se ve siempre: con hora de cierre, sin ella, con el proyecto e
     assert.match(ve({ estado: "cerrada", cierra_at: "2027-02-20T11:30:00Z" }, entregado, 80, 24), /Cerrada 00:00:00/);
   }
   assert.match(ve({ estado: "abierta", cierra_at: null }, null, 80, 24).split("\n")[0], /\d\d:\d\d:\d\d/, "el reloj, con segundos");
+});
+
+test("las cajas vacías no se quedan con el sitio, y se recolocan al llenarse", () => {
+  const pon = (hay, c, alto) => Object.fromEntries(colocar(c, alto, (id, w, h) => (id === "consumo" ? (hay.consumo ? (h ? 24 : 13) : 1) : id === "equipo" ? 6 : (hay[id] ?? 1)), false).map((b) => [b.id, b]));
+  for (const [c, alto] of [[168, 33], [136, 40], [118, 32]]) {
+    for (const hay of [{}, { consumo: 1 }, { consumo: 1, avisos: 4 }, { consumo: 1, recientes: 4 }, { consumo: 1, recientes: 31 }, { consumo: 1, actividad: 40 }]) {
+      const p = pon(hay, c, alto);
+      assert.equal(Object.keys(p).length, 5);
+      for (const id of ["consumo", "avisos", "recientes", "actividad"]) if (!hay[id]) assert.ok(p[id].h <= 5, `${id} vacía ocupa ${p[id].h} filas en ${c}×${alto} con ${JSON.stringify(hay)}`);
+    }
+    assert.ok(pon({ consumo: 1, recientes: 31 }, c, alto).recientes.h > pon({ consumo: 1, recientes: 4 }, c, alto).recientes.h);
+  }
+});
+
+test("el margen no descoloca el ratón", () => {
+  const p = pintar(e, 160, 45, Date.now()), ve = letras(p), z = p.zonas.find((z) => z.t === "panel" && z.v === "avisos");
+  assert.ok(ve.every((l) => l.startsWith("  ") && ancho(l) === 160) && ve.length === 45 && !ve[0].trim());
+  assert.equal([...ve[z.y]][z.x], "╭");
 });
