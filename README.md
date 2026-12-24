@@ -20,9 +20,16 @@ La primera vez pide tu clave, que se crea en esa misma página. `--allow-git=roo
 | `e` | Entrega |
 | `c` | Apaga o enciende el consumo de IA |
 | `k` | Pone otra clave, si la tuya ya no vale |
+| `?` | Enseña la ayuda |
 | `q` | Sale |
 
 Solo salen las que sirven en cada momento.
+
+**Moverse:** `Tab` o los números del 1 al 5 cambian de panel, las flechas lo desplazan e `Intro` lo amplía. En una ventana pequeña se ve un panel, y los demás quedan en pestañas. Las preguntas salen dentro del programa: `Tab` pasa de un sitio a otro, `Intro` elige y `Esc` cancela.
+
+**Con el ratón:** pincha en los paneles, las pestañas, las teclas de abajo, las listas y los botones, y usa la rueda para desplazar. Mientras está abierto, para copiar texto hay que seleccionarlo con `Mayús` pulsada (en Mac, `Opción` o `Fn`, según el terminal).
+
+**Colores:** con la variable `NO_COLOR`, sale sin colores. En un terminal de 256 colores, usa los más parecidos; si no tiene Unicode, dibuja los paneles con letras normales.
 
 ## El consumo de IA viene encendido
 
@@ -63,6 +70,7 @@ Un error es `{ "error": "texto para enseñar" }`.
 ## Sin probar todavía
 
 - El programa entero en Windows y Mac. Las pruebas automáticas solo comprueban ahí que arranca tokscale y que las cifras salen bien.
+- El ratón en Windows y en el terminal que trae Mac.
 - Herramientas distintas de Claude Code.
 
 ## Cambiarlo
@@ -73,4 +81,4 @@ npm test
 node hackuc3m-watch.mjs http://localhost:3000
 ```
 
-`hackuc3m-watch.mjs` es el programa, `consumo.mjs` lee y prepara las cifras, `pantalla.mjs` pinta y `rotulo.mjs` es el logo.
+`hackuc3m-watch.mjs` es el programa, `consumo.mjs` lee y prepara las cifras, `pantalla.mjs` pinta los paneles, `dialogo.mjs` las preguntas, `terminal.mjs` tiene los colores, las casillas, el teclado y el ratón, y `rotulo.mjs` es el logo. No usa ninguna librería para pintar.
