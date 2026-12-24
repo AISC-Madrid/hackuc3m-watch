@@ -1,0 +1,198 @@
+// Lo que hace falta para pintar por casillas y para entender el teclado y el ratón. No sabe nada del hackathon.
+import { StringDecoder } from "node:string_decoder";
+import { stripVTControlCharacters } from "node:util";
+import { estilo } from "./rotulo.mjs";
+
+// La paleta de HackUC3M (DESIGN.md de la web), y el tono más parecido para los terminales de 256 colores.
+const PALETA = {
+  papel: ["255;252;240", 230], crema: ["243;240;223", 255], hueso: ["236;228;217", 254], linea: ["222;203;204", 188],
+  tinta: ["44;20;37", 235], tintaSuave: ["88;68;78", 240], tintaFloja: ["112;95;100", 242],
+  ciruela: ["126;58;107", 96], ciruelaHonda: ["101;47;86", 96], malva: ["196;157;181", 182], malvaHonda: ["158;103;140", 132], azul: ["157;178;193", 109], sombra: ["63;44;22", 236],
+};
+const DE_256 = Object.fromEntries(Object.values(PALETA));
+const letra = (c) => `38;2;${PALETA[c][0]}`, fondo = (c) => `48;2;${PALETA[c][0]}`;
+export const [papel, hueso, linea, ciruela, malva, malvaHonda, azul] = ["papel", "hueso", "linea", "ciruela", "malva", "malvaHonda", "azul"].map((c) => estilo(letra(c)));
+/** `suave` es lo secundario: su color depende de dónde se pinte. `etiqueta`, lo elegido. */
+export const negrita = estilo(1), suave = estilo(2), etiqueta = estilo(`${letra("crema")};${fondo("ciruela")}`), urgente = estilo(`${letra("tinta")};${fondo("malva")}`);
+/** Los sitios donde se pinta: su texto, su fondo y su color secundario. */
+const SITIOS = {
+  pantalla: ["crema", "tinta", "azul"], hoja: ["tinta", "crema", "tintaFloja"], atras: ["tintaFloja", "tinta", "tintaFloja"],
+  barra: ["linea", "ciruelaHonda", "linea"], sombra: ["sombra", "sombra", "sombra"],
+};
+
+/** Nada de lo que llega de fuera puede mover el cursor ni cambiar los colores del terminal. Se queda lo que une dos emojis en uno. */
+export const limpio = (t) => stripVTControlCharacters(t).replace(/(?:\p{Cc}|(?!\u200d)\p{Cf})+/gu, " ");
+/** Lo mismo, sin juntar los párrafos. */
+export const limpioParrafos = (t) => t.replace(/\r\n?/g, "\n").split("\n").map(limpio).join("\n");
+
+const SEG = new Intl.Segmenter("es", { granularity: "grapheme" });
+/** Un texto, en las letras que se ven: un emoji o una letra con su acento son una sola. */
+export const letras = (t) => (/^[\x20-\x7e]*$/.test(t) ? [...t] : Array.from(SEG.segment(t), (s) => s.segment));
+const ANCHA = /[\u1100-\u115f\u2e80-\u303e\u3041-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe6f\uff00-\uff60\uffe0-\uffe6\u{20000}-\u{3fffd}]|\p{Emoji_Presentation}|\ufe0f/u;
+const casillas = (letra) => (ANCHA.test(letra) ? 2 : 1);
+/** Las casillas que ocupa en el terminal. */
+export const ancho = (t) => letras(stripVTControlCharacters(t)).reduce((n, x) => n + casillas(x), 0);
+
+/** Dónde se parte un texto: de qué letra a qué letra va cada línea. Por los espacios, y si una palabra no cabe, por donde toque. */
+export function tramos(ls, max) {
+  const r = [];
+  let ini = 0, w = 0, corte = 0;
+  ls.forEach((x, i) => {
+    if (x === "\n") {
+      r.push([ini, i]);
+      ini = corte = i + 1;
+      w = 0;
+      return;
+    }
+    const a = casillas(x);
+    if (x !== " " && w + a > max && i > ini) {
+      const hasta = corte > ini ? corte : i;
+      r.push([ini, hasta]);
+      ini = hasta;
+      w = ls.slice(ini, i).reduce((n, y) => n + casillas(y), 0);
+    }
+    w += a;
+    if (x === " ") corte = i + 1;
+  });
+  return [...r, [ini, ls.length]];
+}
+export function envuelve(texto, max) {
+  const ls = letras(texto);
+  return tramos(ls, Math.max(1, max)).map(([a, b]) => ls.slice(a, b).join("").trimEnd());
+}
+/** En una línea, con puntos suspensivos si no cabe. Solo para texto sin colores. */
+export function corta(texto, max) {
+  if (ancho(texto) <= max) return texto;
+  let w = 1, r = "";
+  for (const x of letras(texto)) {
+    if ((w += casillas(x)) > max) break;
+    r += x;
+  }
+  return max > 0 ? `${r}…` : "";
+}
+
+/** Una pantalla de casillas: se pinta encima de lo que haya, y lo que se sale no se ve. */
+export function lienzo(columnas, filas) {
+  const casilla = Array.from({ length: filas }, () => Array.from({ length: columnas }, () => [" ", [], "pantalla"]));
+  let sitio = "pantalla";
+  /** `t` puede llevar colores (SGR) y nada más. */
+  function pon(x, y, t, max = columnas) {
+    const fila = casilla[y], fin = Math.min(columnas, x + max);
+    if (!fila) return;
+    let st = [];
+    for (const parte of t.split(/(\x1b\[[\d;]*m)/)) {
+      if (parte.startsWith("\x1b[")) {
+        const c = parte.slice(2, -1);
+        st = !c || c === "0" ? [] : [...st, c];
+        continue;
+      }
+      for (const letra of letras(parte)) {
+        const a = casillas(letra);
+        if (x < 0 || x + a > fin) return;
+        // Si se pisa media letra ancha, la otra media se borra.
+        if (fila[x][0] === "") fila[x - 1] = [" ", ...fila[x - 1].slice(1)];
+        if (fila[x + a]?.[0] === "") fila[x + a] = [" ", ...fila[x + a].slice(1)];
+        fila[x] = [[...letra].slice(0, 8).join(""), st, sitio];
+        if (a === 2) fila[x + 1] = ["", st, sitio];
+        x += a;
+      }
+    }
+  }
+  return {
+    columnas, filas, pon,
+    /** Todo lo pintado hasta ahora, al fondo. */
+    apaga: () => casilla.forEach((f) => f.forEach((c) => c.splice(1, 2, [], "atras"))),
+    /** Lo que se pinte desde ahora va en ese sitio. */
+    en: (s) => (sitio = s),
+    /** Un recuadro. Donde toca con otro, los filetes se unen en vez de pisarse. */
+    marco(x, y, w, h, filete) {
+      for (let n = 1; n < h - 1; n++) pon(x + 1, y + n, " ".repeat(w - 2));
+      for (let cy = y; cy < y + h; cy++)
+        for (let cx = x; cx < x + w; cx += cy === y || cy === y + h - 1 ? 1 : w - 1) {
+          // Hacia dónde sale el filete: arriba 1, abajo 2, izquierda 4, derecha 8.
+          const alto = cx === x || cx === x + w - 1, llano = cy === y || cy === y + h - 1, habia = casilla[cy]?.[cx];
+          const va = (alto && cy > y ? 1 : 0) | (alto && cy < y + h - 1 ? 2 : 0) | (llano && cx > x ? 4 : 0) | (llano && cx < x + w - 1 ? 8 : 0);
+          pon(cx, cy, filete(FILETES[va | (habia?.[2] === sitio ? Math.max(0, FILETES.indexOf(habia[0] || " ")) : 0)]));
+        }
+    },
+    /** Por dónde va lo que se desplaza, en el borde de la derecha. */
+    barra(x, y, h, total, desde, como) {
+      if (total <= h) return;
+      const t = Math.max(1, Math.round((h * h) / total)), s = Math.round((desde / (total - h)) * (h - t));
+      for (let n = 0; n < t; n++) pon(x, y + s + n, como("┃"));
+    },
+    lineas: (modo = {}) => casilla.map((f) => serie(f, modo)),
+  };
+}
+
+const FILETES = "   │ ┘┐┤ └┌├─┴┬┼";
+const BASICO = { "┌": "+", "┐": "+", "└": "+", "┘": "+", "├": "+", "┤": "+", "┬": "+", "┴": "+", "┼": "+", "─": "-", "│": "|", "┃": "#", "▌": "|", "█": "#", "▀": '"', "▄": "=", "▓": "#", "▒": "#", "░": ":", "·": "-", "…": ".", "’": "'", "↑": "^", "↓": "v", "•": "*", "←": "<", "→": ">" };
+const SEGURA = /^[\x20-\x7e\xa1-\xff─-╿▀-▟…’]$/;
+function serie(fila, { color = true, millones = true, basico = false }) {
+  let r = "", antes = "";
+  fila.forEach(([signo, codigos, sitio], x) => {
+    if (signo === "") return;
+    const [texto, base, otro] = SITIOS[sitio];
+    let st = color
+      ? [letra(texto), fondo(base), ...codigos.map((c) => (c === "2" ? letra(otro) : c))].join(";")
+      // Sin colores, el fondo de color pasa a ser texto invertido.
+      : codigos.map((c) => (/^[1-9]$/.test(c) ? c : /(^|;)48;/.test(c) ? "7" : "")).filter(Boolean).join(";");
+    if (!millones) st = st.replace(/([34]8);2;(\d+;\d+;\d+)/g, (_, k, rgb) => `${k};5;${DE_256[rgb]}`);
+    if (st !== antes) r += `\x1b[0${st && `;${st}`}m`;
+    antes = st;
+    r += basico ? (BASICO[signo] ?? signo) : signo;
+    // Cada terminal mide los emojis a su manera: después de uno se dice en qué columna se sigue, y los bordes no bailan.
+    if (!SEGURA.test(signo)) r += `\x1b[${x + casillas(signo) + 1}G`;
+  });
+  return `${r}\x1b[0m`;
+}
+
+const TECLAS = {
+  "\r": "intro", "\n": "intro", "\t": "tab", "\x7f": "borra", "\b": "borra", "\x1b[Z": "tab-atras",
+  "\x1b[A": "arriba", "\x1b[B": "abajo", "\x1b[C": "derecha", "\x1b[D": "izquierda", "\x1bOA": "arriba", "\x1bOB": "abajo", "\x1bOC": "derecha", "\x1bOD": "izquierda",
+  "\x1b[H": "inicio", "\x1b[F": "fin", "\x1bOH": "inicio", "\x1bOF": "fin", "\x1b[1~": "inicio", "\x1b[4~": "fin", "\x1b[7~": "inicio", "\x1b[8~": "fin",
+  "\x1b[3~": "suprime", "\x1b[5~": "pagina-arriba", "\x1b[6~": "pagina-abajo", "\x1b[1;5C": "palabra-derecha", "\x1b[1;5D": "palabra-izquierda", "\x1bf": "palabra-derecha", "\x1bb": "palabra-izquierda", "\x1bOM": "intro",
+};
+/** Entiende lo que manda el terminal, aunque llegue a trozos: `{ tecla }`, `{ pega }` o `{ raton, x, y }`. */
+export function lector(oye) {
+  const dec = new StringDecoder("utf8");
+  let b = "", id;
+  return (trozo) => {
+    clearTimeout(id);
+    b += dec.write(trozo);
+    while (b) {
+      let m;
+      if (b.startsWith("\x1b[200~")) {
+        const fin = b.indexOf("\x1b[201~");
+        if (fin < 0) return;
+        const pega = b.slice(6, fin);
+        b = b.slice(fin + 6);
+        oye({ pega });
+      } else if ((m = /^\x1b\[<(\d+);(\d+);(\d+)([Mm])/.exec(b))) {
+        b = b.slice(m[0].length);
+        // Fuera Mayús, Alt y Ctrl (4, 8 y 16). Solo el botón de la izquierda, al pulsar, y la rueda.
+        const raton = { 0: "clic", 64: "rueda-arriba", 65: "rueda-abajo" }[m[1] & ~28];
+        if (raton && m[4] === "M") oye({ raton, x: m[2] - 1, y: m[3] - 1 });
+      } else if ((m = /^\x1b(?:\[[\d;?<]*[@-~]|O[A-Za-z]|[^[O\x1b])/.exec(b))) {
+        b = b.slice(m[0].length);
+        if (TECLAS[m[0]]) oye({ tecla: TECLAS[m[0]] });
+      } else if (b[0] === "\x1b") {
+        if (b[1] === "\x1b") {
+          b = b.slice(1);
+          oye({ tecla: "esc" });
+          continue;
+        }
+        // Escape a secas, o el principio de otra tecla: se sabe enseguida.
+        id = setTimeout(() => {
+          b = "";
+          oye({ tecla: "esc" });
+        }, 50);
+        return;
+      } else {
+        const [letra] = letras(b.startsWith("\r\n") ? "\r" : b.slice(0, 64)), n = letra.charCodeAt(0);
+        b = b.slice(b.startsWith("\r\n") ? 2 : letra.length);
+        oye({ tecla: TECLAS[letra] ?? (n < 32 ? `ctrl-${String.fromCharCode(n + 96)}` : letra) });
+      }
+    }
+  };
+}
