@@ -190,6 +190,19 @@ async function programa() {
   const confirma = (titulo, texto, si, no = "Cancelar", foco = 0) =>
     abrir({ titulo, texto, botones: [[si, true, "s"], [no, null, "n"]], foco, ayuda: "← → cambia · Intro elige · Esc cancela" });
 
+  /** Pregunta antes de salir, esté abierto lo que esté: si se queda, vuelve a lo de antes. Con Ctrl+C otra vez, sale. */
+  async function salir() {
+    if (e.dialogo?.salir) process.exit(0);
+    const antes = e.dialogo, escrito = antes?.campos || Object.keys(borrador).length;
+    const si = await abrir({
+      salir: true, titulo: "¿Seguro que quieres salir?", foco: 1, botones: [["Salir", true, "s"], ["Quedarme", null, "n"]], ayuda: "s sale · n se queda · Ctrl+C otra vez sale",
+      texto: [escrito ? ["Lo que hayas escrito sin guardar se pierde.", negrita] : "Con esto cerrado no te sonarán los avisos."],
+    });
+    if (si) process.exit(0);
+    e.dialogo ??= antes;
+    pronto();
+  }
+
   /** Devuelve si hay clave nueva. */
   async function pedirClave(error = "") {
     const c = campo("clave", "Clave", "", { oculto: true, pista: (v) => `${v.replace(/\s/g, "").length} de 43` });
@@ -238,9 +251,7 @@ async function programa() {
   const cuantas = (max) => (v) => `${v.length} de ${max}`;
   const CAMPOS = [["titulo", "Título", { pista: cuantas(80) }], ["demo", "Enlace a la demo"], ["video", "Enlace al vídeo"], ["descripcion", "Descripción", { varias: true, pista: cuantas(2000) }]];
   const ACCIONES = {
-    q: async () => {
-      if (!Object.keys(borrador).length || (await confirma("Salir", ["Tienes cambios sin guardar en el proyecto. Si sales, se pierden."], "Salir sin guardar", "Quedarme", 1))) process.exit(0);
-    },
+    q: salir,
     "?": async () => {
       const f = (t, x) => `${negrita(t.padEnd(13))}${x}`;
       await abrir({
@@ -345,7 +356,7 @@ async function programa() {
   const otroPanel = (n, l = visto.paneles) => (e.foco = l[(l.indexOf(visto.foco) + n + l.length) % l.length]);
   const desplaza = (id, n) => (e.scroll[id] = Math.max(0, (e.scroll[id] ?? 0) + n));
   function tecla(k) {
-    if (k === "ctrl-c") process.exit(0);
+    if (k === "ctrl-c") return salir();
     if (k === "ctrl-l") return (visto.columns = 0);
     if (e.dialogo) return cierra(pulsa(e.dialogo, k, visto.max));
     const mueve = { arriba: -1, abajo: 1, "pagina-arriba": -5, "pagina-abajo": 5, inicio: -1e6, fin: 1e6 }[k];

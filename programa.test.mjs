@@ -40,16 +40,18 @@ async function abre(config, ms, acaba = () => false) {
   writeFileSync(join(casa, "terminal.mjs"), "Object.assign(process.stdin, { isTTY: true, setRawMode() {} }); Object.assign(process.stdout, { isTTY: true, columns: 120, rows: 35, getColorDepth: () => 24 });");
   const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(XDG_|CLAUDE_|CODEX_|HACKUC3M_|APPDATA$|LOCALAPPDATA$)/i.test(k)));
   const p = spawn(process.execPath, ["--import", pathToFileURL(join(casa, "terminal.mjs")).href, "hackuc3m-watch.mjs", direccion], { cwd: import.meta.dirname, env: { ...env, HOME: casa, USERPROFILE: casa } });
+  const cerrado = once(p, "close");
   let visto = "";
   p.stdout.on("data", (x) => (visto += x));
   p.stderr.on("data", (x) => (visto += x));
-  for (const fin = Date.now() + ms; Date.now() < fin && !acaba(enviado); ) await espera(100);
+  for (const fin = Date.now() + ms; Date.now() < fin && p.exitCode === null && !acaba(enviado, stripVTControlCharacters(visto), p); ) await espera(100);
+  const salio = p.exitCode === 0;
   p.kill();
-  await once(p, "close");
+  await cerrado;
   web.closeAllConnections();
   web.close();
   rmSync(casa, { recursive: true, force: true, maxRetries: 5 });
-  return { enviado, visto: stripVTControlCharacters(visto) };
+  return { enviado, salio, visto: stripVTControlCharacters(visto) };
 }
 
 test("al abrir no hay cuadro: se lee y se envía sin pulsar nada, y solo cifras", async () => {
@@ -68,4 +70,33 @@ test("con el consumo apagado, ni se lee ni se envía", async () => {
   assert.deepEqual(enviado, []);
   assert.match(visto, /Apagado: no se envía nada/);
   assert.doesNotMatch(visto, /Leyendo tus registros/);
+});
+
+test("antes de salir pregunta, con q y con Ctrl+C", async () => {
+  /** Pulsa cada tecla cuando ya se ve lo que espera; después da dos segundos. Devuelve si se ha cerrado solo. */
+  const pulsa = async (...pasos) => {
+    let n = 0, desde = 0, fin = Infinity;
+    const { salio, visto } = await abre({ consumo: false }, 20_000, (_, visto, p) => {
+      if (n === pasos.length) return Date.now() > fin;
+      if (!visto.slice(desde).includes(pasos[n][0])) {
+        // Mientras se abre, el programa no hace caso a las teclas de acción.
+        if (pasos[n - 1]?.[1] === "?") p.stdin.write("?");
+        return;
+      }
+      desde = visto.length;
+      p.stdin.write(pasos[n++][1]);
+      fin = Date.now() + 2000;
+    });
+    assert.equal(n, pasos.length, visto.slice(-1500));
+    return salio;
+  };
+  const listo = "Aún no hay commits", seguro = "¿Seguro que quieres salir?", ayuda = "Qué se envía";
+  assert.deepEqual(await Promise.all([
+    pulsa([listo, "\x03"], [seguro, "s"]),
+    pulsa([listo, "\x03"], [seguro, "\x03"]),
+    pulsa([listo, "\x03"]),
+    pulsa([listo, "\x03"], [seguro, "\r"]),
+    // Con otro cuadro abierto, al quedarse se vuelve a él.
+    pulsa([listo, "?"], [ayuda, "\x03"], [seguro, "n"], [ayuda, "\x03"], [seguro, "s"]),
+  ]), [true, true, false, false, true]);
 });
