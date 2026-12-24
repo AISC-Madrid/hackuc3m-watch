@@ -9,12 +9,11 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import { CARPETA, claveDe, contar, subidas } from "./consumo.mjs";
 import { campo, campoVivo, mete, pincha, pulsa } from "./dialogo.mjs";
-import { encendido, faltaAviso, ORDEN, pintar, repoDeGit, teclas } from "./pantalla.mjs";
+import { encendido, ORDEN, pintar, QUE_SE_ENVIA, repoDeGit, teclas } from "./pantalla.mjs";
 import { lector, limpio, limpioParrafos, negrita, suave } from "./terminal.mjs";
 
 const CONFIG = join(CARPETA, "config.json");
-/** `AVISO_MS`: lo que está a la vista qué se envía, antes del primer envío. */
-const CADA_MS = 60_000, ENVIO_MS = 120_000, AVISO_MS = 20_000, SUENA_MS = 60_000, RECIENTES_MAX = 30, FILAS_POR_ENVIO = 400;
+const CADA_MS = 60_000, ENVIO_MS = 120_000, SUENA_MS = 60_000, RECIENTES_MAX = 30, FILAS_POR_ENVIO = 400;
 const espera = (ms) => new Promise((r) => setTimeout(r, ms));
 
 async function programa() {
@@ -44,9 +43,9 @@ async function programa() {
   config.maquina ??= randomUUID();
   guardar();
 
-  const e = { config, datos: null, fallo: "", codigo: 0, visto: 0, repo: "", nota: "", contando: "", enviado: 0, espera: AVISO_MS, foco: "", ampliado: false, scroll: {}, dialogo: null, abierto: Date.now(), cada: ENVIO_MS, mias: {}, recientes: [] };
+  const e = { config, datos: null, fallo: "", codigo: 0, visto: 0, repo: "", nota: "", contando: "", enviado: 0, leido: 0, foco: "", ampliado: false, scroll: {}, dialogo: null, abierto: Date.now(), cada: ENVIO_MS, mias: {}, recientes: [] };
   const oidos = new Set(), enviadas = new Map();
-  let desfase = 0, primera = true, borrador = {}, turno = null, cambio = 0, alaVista = 0, leidasAntes = null, visto = { zonas: [], paneles: ORDEN, max: 80 }, pintadas = [], luego = null;
+  let desfase = 0, primera = true, borrador = {}, turno = null, cambio = 0, leidasAntes = null, visto = { zonas: [], paneles: ORDEN, max: 80 }, pintadas = [], luego = null;
   const { env, stdin, stdout } = process, idioma = env.LC_ALL || env.LC_CTYPE || env.LANG || "";
   const modo = { color: !env.NO_COLOR, millones: stdout.getColorDepth() >= 24, basico: env.TERM === "linux" || (process.platform !== "win32" && !!idioma && !/utf-?8/i.test(idioma)) };
   const escribe = (t) => stdout.write(t);
@@ -62,16 +61,8 @@ async function programa() {
     clearImmediate(luego);
     luego = null;
     const columns = stdout.columns || 80, rows = stdout.rows || 24;
-    // La cuenta atrás solo corre con el texto entero a la vista; si se tapa, empieza otra vez.
-    e.espera = alaVista ? alaVista + AVISO_MS - Date.now() : AVISO_MS;
-    if (faltaAviso(e) && e.espera <= 0) {
-      config.avisado = true;
-      guardar();
-      consumo();
-    }
     e.reloj = Date.now();
     const p = pintar(e, columns, rows, Date.now() + desfase, modo);
-    alaVista = p.aviso ? alaVista || Date.now() : 0;
     // Solo las líneas que cambian, y de una vez: sin parpadeo. Si cambia el tamaño, todas.
     const todas = visto.columns !== columns || visto.rows !== rows;
     const nuevas = p.lineas.map((x, n) => (todas || x !== pintadas[n] ? `\x1b[${n + 1};1H${x}` : "")).join("");
@@ -98,6 +89,7 @@ async function programa() {
   const porQue = (x) => (x.codigo ? x.message : "Sin conexión con la web. Se reintenta solo.");
 
   async function actualizar() {
+    if (!config.clave) return dibuja();
     try {
       const d = await pedir();
       desfase = Date.parse(d.ahora) - Date.now();
@@ -118,34 +110,42 @@ async function programa() {
   function apunta(leidas) {
     const ya = Date.now(), nuevas = leidasAntes ? subidas(leidasAntes, leidas) : [], mias = {};
     for (const f of leidas) {
-      const x = (mias[f.herramienta] ??= { n: 0, hora: "", sube: e.mias[f.herramienta]?.sube ?? 0 });
-      if (f.tipo === "dia") x.n += f.entrada + f.salida + f.razonamiento;
-      else if (f.tramo > x.hora) x.hora = f.tramo;
+      const x = (mias[f.herramienta] ??= { n: 0, cache: 0, peticiones: 0, hora: "", sube: e.mias[f.herramienta]?.sube ?? 0 });
+      if (f.tipo === "dia") {
+        x.n += f.entrada + f.salida + f.razonamiento;
+        x.cache += f.cache_leida + f.cache_escrita;
+        x.peticiones += f.peticiones;
+      } else if (f.tramo > x.hora) x.hora = f.tramo;
     }
     for (const x of nuevas) mias[x.herramienta].sube = ya;
     e.mias = mias;
     e.recientes = [...nuevas.map((x) => ({ ...x, cuando: ya })), ...e.recientes].slice(0, RECIENTES_MAX);
     leidasAntes = leidas;
+    e.leido = ya;
   }
 
-  /** Lee y envía lo que haya cambiado. Uno a la vez; si se apaga a medias, no sale nada más. */
+  /** Lee y, con la fase abierta, envía lo que haya cambiado. Uno a la vez; si se apaga a medias, no sale nada más. */
   function consumo() {
     turno ??= (async () => {
-      const vez = cambio, sigue = () => encendido(config) && config.avisado && vez === cambio && e.datos?.consumo.estado === "abierta";
+      const vez = cambio, estado = () => e.datos?.consumo.estado, sigue = () => encendido(config) && vez === cambio && estado() && estado() !== "cerrada";
       if (!sigue()) return;
       const di = (t) => {
         e.contando = t;
         dibuja();
       };
       try {
-        if (!e.enviado) di("Leyendo los registros…");
-        const leidas = await contar(e.datos.consumo.abre_at).catch(() => {
+        if (!e.leido) di("Leyendo tus registros…");
+        // Antes de que se abra, lo de hoy.
+        const { abre_at } = e.datos.consumo, leidas = await contar(estado() === "abierta" && abre_at ? abre_at : new Date(new Date().setHours(0, 0, 0, 0)).toISOString()).catch(() => {
           throw Object.assign(new Error("No se ha podido leer el consumo. Se reintenta solo."), { codigo: -1 });
         });
+        if (!sigue()) return;
         apunta(leidas);
+        di("");
+        if (estado() !== "abierta") return;
         const filas = leidas.filter((f) => enviadas.get(claveDe(f)) !== JSON.stringify(f));
         for (let n = 0; n < filas.length; n += FILAS_POR_ENVIO) {
-          if (!sigue()) return;
+          if (!sigue() || estado() !== "abierta") return;
           const parte = filas.slice(n, n + FILAS_POR_ENVIO);
           await pedir("/consumo", { maquina: config.maquina, filas: parte });
           for (const f of parte) enviadas.set(claveDe(f), JSON.stringify(f));
@@ -182,7 +182,8 @@ async function programa() {
   async function pedirClave(error = "") {
     const c = campo("clave", "Clave", "", { oculto: true, pista: (v) => `${v.replace(/\s/g, "").length} de 43` });
     for (;;) {
-      const si = await abrir({ titulo: "Tu clave", texto: ["Pega tu clave. Se crea en esta página:", [`${config.direccion}/builder/terminal`, negrita]], campos: [c], botones: [["Entrar", true], [config.clave ? "Cancelar" : "Salir", null]], error, ayuda: "Intro entra · Esc sale" });
+      const si = await abrir({ titulo: "Tu clave", texto: ["Pega tu clave. Se crea en esta página:", [`${config.direccion}/builder/terminal`, negrita]], campos: [c], botones: [["Entrar", true], config.clave ? ["Cancelar", null] : ["Salir", "sale"]], error, ayuda: "Intro entra · Esc cierra" });
+      if (si === "sale") process.exit(0);
       if (!si) return false;
       const clave = c.valor.replace(/\s/g, "");
       if (!/^[\w-]{43}$/.test(clave)) {
@@ -193,8 +194,6 @@ async function programa() {
       pronto();
       try {
         await pedir("", undefined, clave);
-        // Otra clave es empezar de nuevo: puede que haya borrado lo enviado, y no debe volver a salir sin avisar.
-        delete config.avisado;
         config.clave = clave;
         cambio++;
         enviadas.clear();
@@ -237,18 +236,19 @@ async function programa() {
         lineas: [
           ...teclas(e).map(([t, x]) => f(t, x)), "",
           f("Tab o 1 a 6", "Ir a un panel"), f("↑ ↓", "Desplazarlo"), f("Intro", "Ampliarlo o reducirlo"), "",
-          suave("El consumo de IA"),
-          "«Tú», «Estado» y «Última» salen de este", "ordenador. Se lee cada 2 minutos.", "",
           suave("Con el ratón"),
           "Pincha en un panel o en una tecla.", "La rueda desplaza lo que señales.", "Para copiar texto, selecciónalo con", "Mayús pulsada (en Mac, Opción o Fn).",
         ],
-        ancho: 56, botones: [["Cerrar", null, "?"]], ayuda: "↑ ↓ desplaza · Esc cierra",
+        texto: [["El consumo de IA", suave], ...QUE_SE_ENVIA, "«Tú», «Estado» y «Última» salen de este ordenador."],
+        ancho: 60, botones: [["Cerrar", null, "?"]], ayuda: "↑ ↓ desplaza · Esc cierra",
       });
     },
     c: async () => {
       config.consumo = !encendido(config);
       cambio++;
       guardar();
+      Object.assign(e, { mias: {}, leido: 0 });
+      leidasAntes = null;
       e.nota = config.consumo ? "" : "Apagado: no se envía nada. Lo que ya se haya enviado se borra en la web, en «Terminal».";
       // Si hay un envío a medias, para solo; no se le espera para poder seguir usando las teclas.
       if (turno) turno.then(consumo);
@@ -349,8 +349,8 @@ async function programa() {
       const n = que === "rueda-abajo" ? 3 : -3;
       if (d) Object.assign(d, { sigue: false, scroll: Math.max(0, d.scroll + n) });
       else if (z?.t === "panel") desplaza(z.v, n);
-    } else if (!z) return;
-    else if (d) cierra(pincha(d, z, x));
+    } else if (d) cierra(pincha(d, z, x));
+    else if (!z) return;
     else if (z.t === "panel") e.foco = z.v;
     else if (z.v === "Intro") tecla("intro");
     else accion(z.v);
@@ -367,7 +367,12 @@ async function programa() {
   stdin.on("data", lee);
   stdout.on("resize", dibuja);
   // El rótulo se entinta mientras llegan los datos.
-  const llega = config.clave && actualizar();
+  const leeYEnvia = () => {
+    e.proxima = Date.now() + ENVIO_MS;
+    consumo();
+  };
+  // Lo primero, los datos; con ellos, sin esperar a nada más, se lee y se envía.
+  const llega = config.clave && actualizar().then(leeYEnvia);
   for (let n = 0; n <= 27; n++) {
     e.tinta = n / 27;
     dibuja();
@@ -376,17 +381,13 @@ async function programa() {
   delete e.tinta;
   await llega;
   if (!config.clave || e.codigo === 401) {
-    if (!(await pedirClave(config.clave && e.fallo)) && !config.clave) process.exit(0);
+    if (!(await pedirClave(config.clave && e.fallo))) e.nota = "Falta tu clave. Pulsa [k] para ponerla.";
     await actualizar();
+    leeYEnvia();
   }
   ocupado = false;
   setInterval(dibuja, 1000);
   setInterval(actualizar, CADA_MS);
-  const leeYEnvia = () => {
-    e.proxima = Date.now() + ENVIO_MS;
-    consumo();
-  };
-  leeYEnvia();
   setInterval(leeYEnvia, ENVIO_MS);
 }
 

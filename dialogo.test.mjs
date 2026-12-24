@@ -67,8 +67,18 @@ test("en cualquier tamaño, el cursor y los botones están a la vista y el clic 
   }
 });
 
-test("si tiene que verse entero y no cabe, no se pinta", () => {
-  const d = { titulo: "T", texto: ["largo ".repeat(100)], botones: [["Ya", 1]], foco: 0 };
-  assert.equal(pintaDialogo(lienzo(40, 12), d, 0, 12, true), null);
-  assert.ok(pintaDialogo(lienzo(100, 30), d, 0, 30, true));
+test("cualquier cuadro se cierra sin efectos con Esc, con q, en la [×] y pinchando fuera; dentro, no", () => {
+  const cuadros = [form(), { titulo: "Un título más largo que la ventana ".repeat(3), texto: ["x"], botones: [["Sí", true, "s"], ["No", null, "n"]], foco: 0 }, { titulo: "T", opciones: [{ titulo: "Uno" }], sel: 0, botones: [["Elegir", true]], foco: 0 }];
+  for (const [c, f] of [[40, 12], [80, 24]])
+    for (const d of cuadros) {
+      const l = lienzo(c, f), { zonas } = pintaDialogo(l, d, 0, f), toca = (x, y) => zonas.findLast((z) => x >= z.x && x < z.x + z.w && y >= z.y && y < z.y + z.h);
+      const lineas = l.lineas({ color: false }).map(stripVTControlCharacters), y = lineas.findIndex((x) => x.includes("[×]")), x = lineas[y].indexOf("[×]");
+      for (const n of [0, 1, 2]) assert.deepEqual(pincha(d, toca(x + n, y), x + n), { valor: null });
+      assert.equal(pincha(d, toca(x - 4, y), x - 4), undefined);
+      assert.deepEqual(pincha(d, undefined, 0), { valor: null });
+      assert.deepEqual(pulsa(d, "esc", 20), { valor: null });
+      // En un campo, la q se escribe.
+      if (d.campos) d.foco = 2;
+      assert.deepEqual(pulsa(d, "q", 20), { valor: null });
+    }
 });

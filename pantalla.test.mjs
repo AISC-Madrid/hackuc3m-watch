@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { stripVTControlCharacters } from "node:util";
-import { colocar, cuenta, faltaAviso, haceCuanto, pintar, repoDeGit, teclas } from "./pantalla.mjs";
+import { colocar, cuenta, haceCuanto, pintar, QUE_SE_ENVIA, repoDeGit, teclas } from "./pantalla.mjs";
 import { ancho } from "./terminal.mjs";
 
 const nada = { entrada: 0, salida: 0, razonamiento: 0, cache_leida: 0, cache_escrita: 0, peticiones: 0 };
@@ -12,7 +12,7 @@ const datos = {
   equipo: { nombre: "Prueba", personas: ["Ana"], track: "A", repositorios: ["Acme/Imprenta"], proyecto: { version: 1, titulo: "", entregado_at: null } },
   consumo: { estado: "abierta", personas: [{ nombre: "Ana", yo: true, ...nada }] },
 };
-const e = { config: { avisado: true }, datos, repo: "acme/imprenta", fallo: "", codigo: 0, espera: 20_000 };
+const e = { config: { clave: "x" }, datos, repo: "acme/imprenta", fallo: "", codigo: 0 };
 
 test("la dirección de git no lleva usuario ni clave, y solo vale la de GitHub", () => {
   for (const r of ["git@github.com:acme/imprenta.git", "https://github.com/acme/imprenta", "https://yo:secreto@github.com/acme/imprenta.git\n", "ssh://git@github.com/acme/imprenta.git"]) assert.equal(repoDeGit(r), "acme/imprenta");
@@ -46,7 +46,7 @@ const dentro = (p, c, f) => {
 
 test("llena la ventana justa en cualquier tamaño, con todo a mano", () => {
   for (const [c, f] of [[20, 6], [40, 12], [60, 45], [80, 24], [95, 34], [120, 35], [200, 50], [320, 90]])
-    for (const extra of [{}, { config: {} }, { ampliado: true, foco: "consumo" }, { fallo: "Sin conexión con la web. Se reintenta solo.", visto: 1 }, { datos: { ...datos, equipo: null } }, { datos: null }]) {
+    for (const extra of [{}, { config: {} }, { config: { clave: "x", consumo: false } }, { ampliado: true, foco: "consumo" }, { fallo: "Sin conexión con la web. Se reintenta solo.", visto: 1 }, { datos: { ...datos, equipo: null } }, { datos: null }]) {
       const p = pintar({ ...e, ...extra }, c, f, Date.now());
       dentro(p, c, f);
       if (c >= 40) assert.match(letras(p).join(" "), /Salir/);
@@ -77,17 +77,24 @@ test("lo que no cabe se desplaza, sin pasarse del final", () => {
   assert.notDeepEqual(letras(fin), letras(ve({})));
 });
 
-test("antes del primer envío se ve entero qué se envía; si no cabe o se tapa, no cuenta", () => {
-  const ve = (config, c = 80, f = 24, mas = {}) => pintar({ ...e, config, ...mas }, c, f, Date.now());
-  const p = ve({}), texto = letras(p).join(" ").replace(/[│\s]+/g, " ");
-  assert.ok(p.aviso);
-  for (const x of [/pulsa \[c\]/, /tokens y peticiones de cada herramienta y modelo por día/, /número al azar/, /Nunca lo que escribes, las respuestas, tu código/, /solo la suma de todo el mundo\./, /Primer envío en 20 s/]) assert.match(texto, x);
-  assert.ok(!ve({ avisado: true }).aviso && !ve({ consumo: false }).aviso);
-  assert.ok(!ve({}, 80, 24, { dialogo: { titulo: "Otra cosa", botones: [["Cerrar", null]], foco: 0 } }).aviso);
-  assert.ok(faltaAviso({ ...e, config: { consumo: true } }));
-  assert.ok(!faltaAviso({ ...e, config: {}, datos: { ...datos, consumo: { estado: "antes", personas: [] } } }));
-  assert.ok(!ve({}, 40, 12).aviso);
-  assert.match(letras(ve({}, 40, 12)).join(" "), /Agranda/);
+test("que solo se envían cifras se dice siempre, desde el primer dibujo y en cualquier tamaño, sin tapar nada", () => {
+  const ve = (c, f, mas) => letras(pintar({ ...e, ...mas }, c, f, Date.now())).join("\n");
+  for (const [c, f] of [[40, 12], [80, 24], [120, 35], [200, 50]])
+    for (const mas of [{}, { datos: null }, { datos: null, config: {} }, ...[1, 2, 3].flatMap((n) => ["entrega", "avisos", "consumo"].map((foco) => ({ foco, ampliado: n > 1, nota: n > 2 ? "Guardado." : "" })))]) {
+      assert.match(ve(c, f, mas), /olo (se envían )?cifras.*\? detalles/, `${c}×${f} ${JSON.stringify(mas).slice(0, 80)}`);
+      assert.doesNotMatch(ve(c, f, { ...mas, config: { clave: "x", consumo: false } }), /detalles/);
+    }
+  assert.match(ve(120, 35, { config: { clave: "x", consumo: false } }), /Apagado: no se envía nada\. Pulsa \[c\]/);
+  const todo = QUE_SE_ENVIA.join(" ");
+  for (const x of [/tokens y peticiones de cada herramienta y modelo por día/, /número al azar/, /Nunca lo que escribes, las respuestas, tu código/, /tu equipo, con tu nombre/, /solo la suma de todo el mundo\./, /tecla \[c\]/]) assert.match(todo, x);
+});
+
+test("lo de este ordenador sale en cuanto se lee, antes de que la web tenga nada", () => {
+  const consumo = { estado: "abierta", personas: [], herramientas: [], horas: [] }, mias = { claude: { n: 1200, cache: 9, peticiones: 5, hora: "", sube: 0 } };
+  const ve = (mas) => letras(pintar({ ...e, foco: "consumo", ampliado: true, datos: { ...datos, consumo }, ...mas }, 100, 24, Date.now())).join("\n");
+  assert.match(ve({ mias, leido: 1 }), /Claude Code .*5 +(1200|1,2 mil)/);
+  assert.match(ve({ contando: "Leyendo tus registros…" }), /Leyendo tus registros…/);
+  assert.match(ve({ leido: 1 }), /Aún no hay gasto/);
 });
 
 test("la actividad: la de todos los equipos, o la del tuyo si la web no manda más", () => {

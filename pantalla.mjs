@@ -50,13 +50,18 @@ export const repoDeGit = (remoto) => remoto.trim().match(/(?:^|@|\/\/)github\.co
 
 /** El consumo viene encendido: solo está apagado si alguien lo ha apagado. */
 export const encendido = (config) => config.consumo !== false;
-/** Hay que enseñar qué se envía antes de que salga nada. */
-export const faltaAviso = (e) => encendido(e.config) && !e.config.avisado && e.datos?.consumo.estado === "abierta";
-const AVISO = [
-  ["Se cuenta lo que gastas en IA", negrita],
+/** Lo que se lee aquí y, con la fase abierta, se envía. Va entero en la ayuda. */
+export const QUE_SE_ENVIA = [
   "Qué se envía: tokens y peticiones de cada herramienta y modelo por día, y de cada herramienta por hora, con un número al azar de este ordenador. El primer día cuenta entero, también lo de antes de empezar. Nunca lo que escribes, las respuestas, tu código ni nombres de archivos.",
   "Quién lo ve: tu equipo, con tu nombre, y la organización. En las pantallas del evento, solo la suma de todo el mundo.",
+  "Cuándo: nada más abrir y cada 2 minutos, mientras esto esté abierto.",
+  "Cómo apagarlo: con la tecla [c]. Se queda apagado hasta que la pulses otra vez. Lo que ya se haya enviado se borra en la web, en «Terminal».",
 ];
+/** Siempre a la vista mientras se lea y se envíe: aquí la frase más larga que quepa. */
+const soloCifras = (w) => {
+  const frases = ["Se envían solo cifras, nunca lo que escribes", "Solo cifras, nunca lo que escribes", "Solo se envían cifras"];
+  return `${suave(`${frases.find((x) => x.length + 13 <= w) ?? frases[2]} · `)}${negrita("?")}${suave(" detalles")}`;
+};
 
 const abierta = (e) => e.datos?.entrega.estado === "abierta" && !!e.datos.equipo?.track;
 /** Las teclas que sirven ahora, con su nombre largo y el corto. Sin el corto, solo se cuenta en la ayuda. */
@@ -68,8 +73,8 @@ export function teclas(e) {
     t.push(["p", "Proyecto", "Proyecto"]);
     if (q.proyecto && !q.proyecto.entregado_at) t.push(["e", "Entregar", "Entregar"]);
   }
-  if (d?.consumo.estado === "abierta") t.push(["c", encendido(config) ? "Apagar el consumo" : "Encender el consumo", encendido(config) ? "" : "Encender IA"]);
-  if (e.codigo === 401) t.push(["k", "Poner otra clave", "Clave"]);
+  if (d && d.consumo.estado !== "cerrada") t.push(["c", encendido(config) ? "Apagar el consumo" : "Encender el consumo", encendido(config) ? "" : "Encender IA"]);
+  if (e.codigo === 401 || !config.clave) t.push(["k", "Poner tu clave", "Clave"]);
   return [...t, ["?", "Ayuda", "Ayuda"], ["q", "Salir", "Salir"]];
 }
 
@@ -177,30 +182,32 @@ export const PANELES = {
   }, () => ""],
   consumo: ["Consumo de IA", "IA", "malva", (e, w, ahora, { h, holgado, solo }) => {
     const { estado, personas: ps, herramientas: hs = [], horas = [] } = e.datos.consumo, mias = e.mias ?? {}, reloj = e.reloj ?? ahora;
-    const dice = estado === "cerrada" ? "Ya no se guarda más." : estado === "antes" ? "Aún no se cuenta." : !encendido(e.config) ? "Apagado: no se envía nada. Pulsa [c] para encenderlo." : !e.config.avisado ? "Aún no se ha enviado nada." : e.contando;
+    const dice = estado === "cerrada" ? "Ya no se guarda más." : !encendido(e.config) ? "Apagado: no se envía nada. Pulsa [c] para encenderlo." : e.contando || (estado === "antes" ? "Aún no se envía nada: de momento solo lo ves tú." : "");
     const l = dice ? envuelve(dice, w).map(suave) : [];
-    if (!ps.length) l.push(...(estado === "antes" ? [] : [suave("Aún no ha llegado nada.")]));
+    // Lo de este ordenador sale en cuanto se lee, aunque la web aún no lo tenga.
+    const solas = Object.keys(mias).filter((k) => !hs.some((x) => x.clave === k)).map((clave) => ({ clave, nombre: deHerramienta(clave)[2], peticiones: mias[clave].peticiones, cache: mias[clave].cache, n: null, mia: mias[clave] }));
+    if (!ps.length && !solas.length) l.push(...(dice ? [] : envuelve(e.leido ? "Aún no hay gasto: ni en los registros de este ordenador ni en tu equipo." : "Aún no ha llegado nada.", w).map(suave)));
     else {
       const de = (x) => (Object.hasOwn(mias, x.clave) ? mias[x.clave] : null), activa = (m) => m.sube && reloj - m.sube < ACTIVA_MS;
-      const total = { total: true, peticiones: suma(ps, (p) => p.peticiones), n: suma(ps, tokens), cache: suma(ps, cache) }, yo = suma(Object.values(mias), (m) => m.n);
-      const filas = [...hs.map((x) => ({ ...x, n: tokens(x), cache: cache(x), mia: de(x) })), total], num = (t, f) => (f.total ? negrita(t) : t);
+      const total = { total: true, peticiones: suma(ps, (p) => p.peticiones) || suma(solas, (x) => x.peticiones), n: suma(ps, tokens), cache: suma(ps, cache) || suma(solas, (x) => x.cache) }, yo = suma(Object.values(mias), (m) => m.n);
+      const filas = [...hs.map((x) => ({ ...x, n: tokens(x), cache: cache(x), mia: de(x) })), ...solas, total], num = (t, f) => (f.total ? negrita(t) : t);
       l.push(...tabla([
         ["Herramienta", 15, 0, (f, n) => (f.total ? negrita("Total") : `${color[deHerramienta(f.clave)[1]](deHerramienta(f.clave)[0])} ${corta(f.nombre, n - 3)}`), true],
         ["Estado", 11, 4, (f) => (!f.mia ? "" : activa(f.mia) ? malva("activa") : suave("en reposo")), true],
         ["Peticiones", 11, 2, (f) => num(entero(f.peticiones), f)],
         ["Tú", 9, 1, (f) => (f.total ? (yo ? num(cifra(yo), f) : "") : f.mia ? cifra(f.mia.n) : "")],
-        ["Equipo", 9, 0, (f) => num(cifra(f.n), f)],
+        ["Equipo", 9, 0, (f) => (f.n === null || (f.total && !ps.length) ? "" : num(cifra(f.n), f))],
         ["Caché", 9, 3, (f) => suave(cifra(f.cache))],
         ["Última", 8, 5, (f) => (f.mia ? suave(f.mia.sube ? haceCuanto(reloj - f.mia.sube).replace("hace ", "") : f.mia.hora ? desdeHora(f.mia.hora, ahora) : "") : "")],
       ], filas, w));
       // Lo que no cabe entero no se pone: está todo al ampliar.
       const cabe = (n) => solo || h === undefined || l.length + n <= h;
-      if (cabe(ps.length + 1)) l.push("", ...tablaDePersonas(ps, w));
+      if (ps.length && cabe(ps.length + 1)) l.push("", ...tablaDePersonas(ps, w));
       if (horas.length && cabe(6)) l.push("", lados("Tokens por hora", `máximo ${cifra(Math.max(...horas.map((x) => x.tokens)))}`, w, negrita), ...grafica(horas, w, Math.max(holgado && h === undefined ? 6 : 3, (h ?? 0) - l.length - 3 - (solo && e.recientes?.length ? e.recientes.length + 3 : 0)), ahora));
     }
     if (solo && e.recientes?.length) l.push("", negrita(RECIENTES), ...tablaDeRecientes(e.recientes, w));
     return l;
-  }, (e, ahora) => (e.datos.consumo.estado === "abierta" && !encendido(e.config) ? "apagado" : e.datos.consumo.abre_at && e.datos.consumo.estado !== "antes" ? `desde ${cuandoEs(e.datos.consumo.abre_at, ahora).replace("a las", "las")}` : "")],
+  }, (e, ahora) => (e.datos.consumo.estado !== "cerrada" && !encendido(e.config) ? "apagado" : e.datos.consumo.abre_at && e.datos.consumo.estado !== "antes" ? `desde ${cuandoEs(e.datos.consumo.abre_at, ahora).replace("a las", "las")}` : "")],
   avisos: ["Avisos", "Avisos", "hueso", ({ datos: d }, w, ahora) => {
     if (!d.avisos.length) return envuelve("Nada nuevo. Cuando la organización mande un aviso, saldrá aquí y sonará un pitido.", w).map(suave);
     // Los de los últimos minutos, en negrita.
@@ -219,7 +226,7 @@ export const PANELES = {
     return l;
   }, ({ datos: d }) => (d.actividad ? "todos los equipos" : "vuestro equipo")],
   recientes: [RECIENTES, "", "malva", (e, w) => {
-    const apagado = !encendido(e.config) || !e.config.avisado || e.datos.consumo.estado !== "abierta";
+    const apagado = !encendido(e.config) || e.datos.consumo.estado === "cerrada";
     return e.recientes?.length ? tablaDeRecientes(e.recientes, w) : envuelve(apagado ? "Ahora no se está mirando lo que gastas." : "Aquí sale lo que vayas gastando con esto abierto. Se mira cada 2 minutos.", w).map(suave);
   }, () => "en este ordenador"],
 };
@@ -246,8 +253,8 @@ function reparte(alto, quiere, minimo, crece) {
 export function colocar(c, alto, natural) {
   const quiere = (id, w) => natural(id, w - 4) + 2;
   if (c < 96 || alto < 20) {
-    const minimo = { entrega: Math.min(4, quiere("entrega", c)), equipo: quiere("equipo", c), consumo: 8, avisos: 4, recientes: 5, actividad: 4 };
-    for (const [ids, consumo] of [[["entrega", "equipo", "consumo", "avisos", "recientes", "actividad"], quiere("consumo", c)], [ORDEN, 8], [ORDEN.filter((id) => id !== "equipo"), 8]]) {
+    const minimo = { entrega: Math.min(4, quiere("entrega", c)), equipo: quiere("equipo", c), consumo: 9, avisos: 4, recientes: 5, actividad: 4 };
+    for (const [ids, consumo] of [[["entrega", "equipo", "consumo", "avisos", "recientes", "actividad"], quiere("consumo", c)], [ORDEN, 9], [ORDEN.filter((id) => id !== "equipo"), 9]]) {
       const min = ids.map((id) => (id === "consumo" ? consumo : minimo[id]));
       if (suma(min, (x) => x) > alto) continue;
       const h = reparte(alto, ids.map((id) => quiere(id, c)), min, ids.indexOf("consumo"));
@@ -257,7 +264,7 @@ export function colocar(c, alto, natural) {
   }
   const izq = Math.round(c * 0.55), der = c - izq, suyo = quiere("equipo", izq), conEquipo = alto >= suyo + 19, eh = conEquipo ? suyo : 0;
   // La gráfica va antes que ver más actividad.
-  const todoIA = eh + quiere("consumo", izq), [arriba, medio, abajo] = reparte(alto, [quiere("entrega", c), todoIA, quiere("actividad", c)], [5, alto >= todoIA + 10 ? todoIA : eh + 8, 5], 1);
+  const todoIA = eh + quiere("consumo", izq), [arriba, medio, abajo] = reparte(alto, [quiere("entrega", c), todoIA, quiere("actividad", c)], [5, alto >= todoIA + 10 ? todoIA : eh + 9, 5], 1);
   // Lo último se queda con lo que no necesiten los avisos.
   const avisos = Math.min(quiere("avisos", der), Math.max(6, medio - 9)), ah = medio - avisos >= 5 ? avisos : medio;
   return [
@@ -280,15 +287,15 @@ function barraDeTeclas(e, c, amplia) {
   if (filas.length > 1) return filas;
   const libre = c - x + 1;
   for (const b of filas[0]) b.x += libre - 1;
-  if (!e.proxima || !encendido(e.config) || !e.config.avisado || e.datos?.consumo.estado !== "abierta") return filas;
+  if (!e.proxima || !encendido(e.config) || !e.datos || e.datos.consumo.estado === "cerrada") return filas;
   const falta = Math.max(0, e.proxima - e.reloj), s = Math.ceil(falta / 1000), lee = `${medida(1 - falta / e.cada, 1, 8, malva)} próxima lectura en ${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
   const t = [`${lee}   ${e.enviado ? `enviado a las ${hora(e.enviado)}` : ""}`, lee].find((t) => ancho(t) + 3 <= libre);
   return [[...(t ? [{ x: 1, t }] : []), ...filas[0]]];
 }
 
 /**
- * Devuelve las líneas, y para el programa: `zonas` donde se puede pinchar, `scroll` ya dentro de sus límites, el `cursor` si se está escribiendo y
- * `aviso`: si se ve entero qué se envía.
+ * Devuelve las líneas, y para el programa: `zonas` donde se puede pinchar, `scroll` ya dentro de sus límites, los `paneles` que se
+ * ven, el que tiene el `foco` y el `cursor` si se está escribiendo.
  */
 export function pintar(e, c, f, ahora, modo) {
   const l = lienzo(c, f), d = e.datos, { ampliado = false } = e, zonas = [], scroll = { ...e.scroll };
@@ -309,21 +316,25 @@ export function pintar(e, c, f, ahora, modo) {
   y = conLogo ? ALTO_LOGO + 1 : 1;
   if (e.fallo) for (const x of envuelve(`${e.fallo}${d ? ` Lo de abajo es de las ${hora(e.visto)}.` : ""}`, c - 2)) l.pon(1, y++, negrita(x));
 
-  // Si toca enseñar qué se envía y no cabe, se dice, y no sale nada.
-  const toca = faltaAviso(e) && !e.dialogo, cuadro = { titulo: "Consumo de IA", ancho: 78, texto: AVISO, lineas: ["", `Primer envío en ${etiqueta(` ${Math.ceil(e.espera / 1000)} s `)}`, "", "Si no quieres que se envíe, pulsa [c]."], botones: [], foco: -1 };
-  const cabe = toca && pintaDialogo(lienzo(c, f), cuadro, y, alto(), true);
-  if (toca && !cabe) pie = envuelve("Agranda la ventana para leer qué se envía. Hasta entonces no sale nada.", c - 2).map(negrita);
+  // Con el panel del consumo a la vista, la frase va en él; si no, encima de la barra.
+  const seCuenta = encendido(e.config) && d?.consumo.estado !== "cerrada", alPie = () => {
+    if (!seCuenta) return;
+    pie.push(soloCifras(c - 2));
+    zona(0, f - barra.length - 1, c, 1, "tecla", "?");
+  };
+  if (!d) alPie();
 
   if (d) {
     const holgado = alto() - y >= 24, lineas = (id, w, mas) => PANELES[id][3](e, w, ahora, { holgado, ...mas });
-    const todos = colocar(c, alto() - y, (id, w) => lineas(id, w).length), cajas = ampliado ? null : todos;
+    const todos = colocar(c, alto() - y, (id, w) => lineas(id, w).length + (id === "consumo" && seCuenta ? 1 : 0)), cajas = ampliado ? null : todos;
     if (!todos) barra = barraDeTeclas(e, c, false);
     if (cajas) paneles = NUMERO.filter((id) => cajas.some((b) => b.id === id));
     if (!paneles.includes(foco)) foco = cajas ? "actividad" : foco ? "consumo" : "entrega";
+    if (!cajas && (foco !== "consumo" || alto() - y < 4)) alPie();
     // Un aviso recién llegado se ilumina un minuto, sin mover de sitio a nadie.
     const suena = (id) => id === "avisos" && ahora < e.suena;
     const pintaCaja = (b) => {
-      const [nombre, , tono, , junto] = PANELES[b.id], vivo = b.id === foco, borde = suena(b.id) ? (t) => papel(negrita(t)) : color[vivo ? tono : `${tono}Tenue`], h = b.h - 2;
+      const [nombre, , tono, , junto] = PANELES[b.id], vivo = b.id === foco, borde = suena(b.id) ? (t) => papel(negrita(t)) : color[vivo ? tono : `${tono}Tenue`], fija = b.id === "consumo" && seCuenta ? 1 : 0, h = b.h - 2 - fija;
       const todo = lineas(b.id, b.w - 4, { h, solo: !cajas }), desde = (scroll[b.id] = Math.min(scroll[b.id] ?? 0, Math.max(0, todo.length - h)));
       l.marco(b.x, b.y, b.w, b.h, borde);
       const rotulo = corta(`${NUMERO.indexOf(b.id) + 1} ${b.id === "equipo" ? d.persona : nombre}`, b.w - 6), dato = junto(e, ahora), como = suena(b.id) ? urgente : vivo ? (modo?.color === false ? etiqueta : (t) => papel(negrita(t))) : color.linea;
@@ -332,6 +343,11 @@ export function pintar(e, c, f, ahora, modo) {
       todo.slice(desde, desde + h).forEach((t, k) => l.pon(b.x + 2, b.y + 1 + k, t, b.w - 4));
       l.barra(b.x + b.w - 1, b.y + 1, h, todo.length, desde, color[tono]);
       zona(b.x, b.y, b.w, b.h, "panel", b.id);
+      if (fija) {
+        const t = soloCifras(b.w - 4);
+        l.pon(b.x + 2, b.y + b.h - 2, t, b.w - 4);
+        zona(b.x + 2, b.y + b.h - 2, Math.min(ancho(t), b.w - 4), 1, "tecla", "?");
+      }
     };
     if (cajas) for (const b of cajas) pintaCaja({ ...b, y: b.y + y });
     else {
@@ -365,16 +381,16 @@ export function pintar(e, c, f, ahora, modo) {
   };
   pintaBarra(true);
   let hecho = null;
-  if (e.dialogo || cabe) {
+  if (e.dialogo) {
     const abajo = alto();
-    // La barra de abajo sigue sirviendo con el aviso del consumo; con una pregunta, solo sirve la pregunta.
-    if (e.dialogo) zonas.length = 0;
+    // Con una pregunta, solo sirve la pregunta.
+    zonas.length = 0;
     l.apaga();
     pie.forEach((x, n) => l.pon(1, abajo + n, x));
     pintaBarra(false);
-    hecho = pintaDialogo(l, e.dialogo ?? cuadro, e.dialogo && f < 40 ? 0 : y, abajo);
+    hecho = pintaDialogo(l, e.dialogo, f < 40 ? 0 : y, abajo);
     zonas.push(...hecho.zonas);
-    if (e.dialogo) scroll.dialogo = hecho.scroll;
+    scroll.dialogo = hecho.scroll;
   }
-  return { lineas: l.lineas(modo), zonas, scroll, paneles, foco, cursor: hecho?.cursor ?? null, max: hecho?.max ?? 80, aviso: !!cabe };
+  return { lineas: l.lineas(modo), zonas, scroll, paneles, foco, cursor: hecho?.cursor ?? null, max: hecho?.max ?? 80 };
 }

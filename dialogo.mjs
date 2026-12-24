@@ -58,7 +58,8 @@ export function edita(c, tecla, max = 80) {
 const paradas = (d) => [...(d.campos ?? []).map((c) => ["campo", c]), ...(d.opciones ? [["lista"]] : []), ...d.botones.map((b) => ["boton", b])];
 export const campoVivo = (d) => { const [tipo, c] = paradas(d)[d.foco]; return tipo === "campo" ? c : null; };
 
-/** Una tecla en el cuadro. Devuelve `{ valor }` si con eso se cierra; nulo es no hacer nada. */
+/** Una tecla en el cuadro. Devuelve `{ valor }` si con eso se cierra; nulo es no hacer nada. Cualquier cuadro se cierra así con Esc y, si no se está
+ * escribiendo, con `q`; y con el ratón, en la [×] o fuera. */
 export function pulsa(d, tecla, max) {
   const p = paradas(d), [tipo, x] = p[d.foco], mueve = (n) => void (d.foco = (d.foco + n + p.length) % p.length);
   const rueda = (n) => {
@@ -80,6 +81,7 @@ export function pulsa(d, tecla, max) {
     if (tecla === "arriba" && d.foco) return mueve(-1);
     return;
   }
+  if (tecla.toLowerCase() === "q") return { valor: null };
   const atajo = d.botones.find((b) => b[2] === tecla.toLowerCase());
   if (atajo) return { valor: atajo[1] };
   if (tipo === "lista") {
@@ -98,8 +100,9 @@ export function pulsa(d, tecla, max) {
   }
 }
 
-/** Un clic en una de las zonas que devuelve `pintaDialogo`. */
+/** Un clic en una de las zonas que devuelve `pintaDialogo`, o fuera de todas. */
 export function pincha(d, zona, x) {
+  if (!zona || zona.t === "cierra") return { valor: null };
   d.sigue = false;
   d.error = "";
   const p = paradas(d);
@@ -119,18 +122,18 @@ export function pincha(d, zona, x) {
   }
 }
 
-/** Lo pinta centrado entre `arriba` y `abajo`. `entero`: si no cabe todo el texto, no pinta nada y devuelve nulo. */
-export function pintaDialogo(l, d, arriba, abajo, entero = false) {
+/** Lo pinta centrado entre `arriba` y `abajo`. */
+export function pintaDialogo(l, d, arriba, abajo) {
   const w = Math.min(l.columnas - (l.columnas > 60 ? 4 : 0), d.ancho ?? 72), dentro = w - 4, vivo = paradas(d)[d.foco] ?? [];
   // Primero todo el contenido, línea a línea; luego se ve el trozo que quepa.
   const c = [], pon = (t, mas) => c.push({ t, ...mas });
   let mira = null, cursor = null;
-  for (const [n, t] of (d.texto ?? []).entries()) {
+  for (const x of d.lineas ?? []) pon(x);
+  for (const t of d.texto ?? []) {
     const [texto, como] = Array.isArray(t) ? t : [t, (x) => x];
-    if (n) pon("");
+    if (c.length) pon("");
     for (const x of envuelve(texto, dentro)) pon(como(x));
   }
-  for (const x of d.lineas ?? []) pon(x);
   for (const k of d.campos ?? []) {
     const suyo = vivo[1] === k, ls = letras(k.valor), filas = tramos(ls, dentro - 1), y = filas.findLastIndex(([a]) => a <= k.pos);
     if (c.length) pon("");
@@ -161,8 +164,7 @@ export function pintaDialogo(l, d, arriba, abajo, entero = false) {
     filas.at(-1).push({ x: bx, a, t, b });
     bx += a + 2;
   }
-  const pies = d.botones.length ? 1 + filas.length : 0, fijo = 2 + pies + (error.length && error.length + 1), sitio = abajo - arriba, hueco = Math.min(c.length, Math.max(1, sitio - fijo));
-  if (entero && (hueco < c.length || w < 30)) return null;
+  const fijo = 2 + 1 + filas.length + (error.length && error.length + 1), sitio = abajo - arriba, hueco = Math.min(c.length, Math.max(1, sitio - fijo));
   const tope = c.length - hueco;
   let desde = Math.min(d.scroll ?? 0, tope);
   if (d.sigue !== false && mira) {
@@ -170,13 +172,15 @@ export function pintaDialogo(l, d, arriba, abajo, entero = false) {
     if (mira[1] >= desde + hueco) desde = mira[1] - hueco + 1;
     if (mira[0] < desde) desde = mira[0];
   }
-  const aire = hueco + fijo < sitio - 2 ? 1 : 0, h = Math.min(sitio, hueco + fijo + aire), x = Math.floor((l.columnas - w) / 2), y = arriba + Math.max(0, Math.floor((sitio - h) / 2)), zonas = [];
+  const aire = hueco + fijo < sitio - 2 ? 1 : 0, h = Math.min(sitio, hueco + fijo + aire), x = Math.floor((l.columnas - w) / 2), y = arriba + Math.max(0, Math.floor((sitio - h) / 2)), zonas = [{ x, y, w, h, t: "dentro" }];
   // Una hoja de papel sobre la pantalla, con su sombra.
   l.en("sombra");
   for (let n = 1; n <= h && y + n < abajo; n++) l.pon(x + 1, y + n, " ".repeat(w));
   l.en("hoja");
   l.marco(x, y, w, h, ciruela);
-  l.pon(x + 2, y, ` ${ciruela(negrita(d.titulo))} `, w - 4);
+  l.pon(x + 2, y, ` ${ciruela(negrita(corta(d.titulo, w - 11)))} `);
+  l.pon(x + w - 6, y, `${suave("[")}×${suave("]")}`);
+  zonas.push({ x: x + w - 6, y, w: 3, h: 1, t: "cierra" });
   c.slice(desde, desde + hueco).forEach(({ t, zona }, n) => {
     l.pon(x + 2, y + 1 + aire + n, t, dentro);
     if (zona) zonas.push({ x: x + 2, y: y + 1 + aire + n, w: dentro, h: 1, t: zona.t, v: zona.v });
