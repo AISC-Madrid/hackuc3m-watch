@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { avisoALaVista, cuenta, envuelve, faltaAviso, limpio, pintar, repoDeGit, teclas } from "./pantalla.mjs";
+import { stripVTControlCharacters } from "node:util";
+import { avisoALaVista, cuenta, envuelve, faltaAviso, haceCuanto, limpio, pintar, repoDeGit, teclas } from "./pantalla.mjs";
 
 const nada = { entrada: 0, salida: 0, razonamiento: 0, cache_leida: 0, cache_escrita: 0, peticiones: 0 };
 const datos = {
@@ -30,6 +31,9 @@ test("cada tecla sale solo cuando sirve", () => {
   assert.equal(letras({ repo: "acme/otro" }), "rpecq");
   assert.equal(letras({ datos: { ...datos, entrega: { estado: "cerrada" } } }), "cq");
   assert.equal(letras({ datos: null, codigo: 401 }), "kq");
+  const tracks = [{ id: 1, titulo: "A" }];
+  assert.equal(letras({ datos: { ...datos, entrega: { estado: "antes" }, equipo: { ...datos.equipo, track: null, tracks } } }), "tcq");
+  assert.equal(letras({ datos: { ...datos, equipo: null } }), "cq");
 });
 
 test("lo que se pinta cabe en el terminal", () => {
@@ -49,4 +53,16 @@ test("antes del primer envío se ve entero qué se envía; si no cabe, lo dice",
   assert.ok(!faltaAviso({ ...e, config: {}, datos: { ...datos, consumo: { estado: "antes", personas: [] } } }));
   assert.ok(!ve({}, 40, 12));
   assert.match(pintar({ ...e, config: {} }, 40, 12, Date.now()).join(" "), /Agranda/);
+});
+
+test("la actividad del equipo: lo último, con quién y cuándo, en una línea", () => {
+  const ahora = Date.now(), hace = (min) => new Date(ahora - min * 60_000).toISOString();
+  const ultimos = [{ repo: "acme/imprenta", tipo: "pr", titulo: "Tinta ".repeat(40), autor: "ana", numero: 4, estado: "fusionada", cuando: hace(3) }, { repo: "acme/imprenta", tipo: "commit", titulo: "Papel", autor: "leo", numero: null, estado: null, cuando: hace(130) }];
+  const ve = (actividad, c = 80) => pintar({ ...e, datos: { ...datos, avisos: [], equipo: { ...datos.equipo, actividad } } }, c, 50, ahora).map(stripVTControlCharacters);
+  const l = ve({ ultimos, sin_leer: false });
+  assert.ok(l.some((x) => /^ #4 Tinta .*…  PR fusionada · ana · hace 3 min$/.test(x) && x.length <= 80));
+  assert.ok(l.includes(" Papel  leo · hace 2 h"));
+  assert.match(ve({ ultimos: [], sin_leer: true }).join(" "), /comprueba que es público/);
+  assert.doesNotMatch(ve({ ultimos: [], sin_leer: false }).join(" ") + ve(undefined).join(" "), /GitHub/);
+  assert.equal(haceCuanto(-5000), "ahora");
 });

@@ -1,6 +1,6 @@
 # HackUC3M Watch
 
-La web interna de HackUC3M en tu terminal: los avisos de la organización, la cuenta atrás de la entrega y tu equipo, siempre a la vista. También sirve para añadir el repositorio y entregar, y cuenta lo que gasta tu equipo en IA.
+La web interna de HackUC3M en tu terminal: los avisos de la organización, la cuenta atrás de la entrega y tu equipo, con sus últimos commits y PR, siempre a la vista. También sirve para elegir track, añadir el repositorio y entregar, y cuenta lo que gasta tu equipo en IA.
 
 ## Abrirlo
 
@@ -14,6 +14,7 @@ La primera vez pide tu clave, que se crea en esa misma página. `--allow-git=roo
 
 | Tecla | Qué hace |
 |---|---|
+| `t` | Elige o cambia el track del equipo |
 | `r` | Añade a tu equipo el repositorio de GitHub de la carpeta |
 | `p` | Escribe el título, los enlaces y la descripción del proyecto |
 | `e` | Entrega |
@@ -46,6 +47,7 @@ Todo va a `/terminal`, con `Authorization: Bearer <clave>`. Los `POST` llevan JS
 |---|---|---|
 | `GET /terminal` | | `ahora`, `persona`, `avisos`, `entrega`, `equipo`, `consumo` |
 | `POST /terminal/consumo` | `maquina`, `filas` (500 como máximo) | `guardadas`, `descartadas` |
+| `POST /terminal/track` | `track`: su `id` | `aviso` |
 | `POST /terminal/repositorios` | `repositorio` | `repositorios`, `comprobado` |
 | `POST /terminal/proyecto` | `version`, `entregar`, y lo que cambie de `titulo`, `descripcion`, `demo` y `video` | `aviso`, `version` |
 

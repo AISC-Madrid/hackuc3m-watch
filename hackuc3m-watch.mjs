@@ -234,6 +234,22 @@ async function programa() {
       await actualizar();
       consumo();
     },
+    t: () => preguntar(async ({ linea, si, di }) => {
+      await actualizar();
+      const tracks = e.datos.equipo?.tracks ?? [];
+      if (!tracks.length) return void (e.nota = "Ahora no se puede elegir track.");
+      di("Un track por equipo. Cualquiera puede cambiarlo hasta que se cierre la entrega. Al concluir el evento, la empresa del track podrá ver el perfil y el currículum de quien lo haya permitido; se cambia en la web, en «Inscripción».");
+      tracks.forEach((x, n) => {
+        di();
+        console.log(`${negrita(`${n + 1}. ${x.titulo}`)}${x.empresa ? `  ${suave(x.empresa)}` : ""}${x.elegido ? "  (el vuestro)" : x.completo ? "  (completo)" : ""}`);
+        if (x.reto) di(x.reto);
+      });
+      di();
+      const x = tracks[(await linea("Número del track, o Intro para dejarlo como está: ")) - 1];
+      if (!x || x.elegido) e.nota = "No has cambiado nada.";
+      else if (x.completo) e.nota = `«${x.titulo}» está completo: ya no caben más equipos.`;
+      else if (await si(`¿Elegir «${x.titulo}» para todo el equipo?`)) await enviar("/track", { track: x.id }, (r) => r.aviso);
+    }),
     r: () => preguntar(async ({ si }) => {
       const { repo } = e;
       if (await si(`¿Añadir ${repo} a los repositorios de tu equipo?`))
